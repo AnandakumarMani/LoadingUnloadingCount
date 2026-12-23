@@ -151,8 +151,36 @@ input, select, textarea {
   background: #121914;
   font-variant-numeric: tabular-nums;
 }
+.setup-stage {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0c110e;
+}
+.setup-stage canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.setup-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.check input { width: auto; }
+button.secondary.active { border-color: var(--saffron); color: var(--saffron); }
 
 @media (max-width: 960px) {
-  .layout, .metrics { grid-template-columns: 1fr; }
+  .layout, .metrics, .setup-fields { grid-template-columns: 1fr; }
   .event { grid-template-columns: 1fr; }
 }

@@ -8,6 +8,21 @@ const state = {
   health: null,
   answer: null,
   analytics: null,
+  setup: {
+    file: null,
+    fileName: "",
+    frame: null,
+    objectName: "sack",
+    aMax: 0.38,
+    bMin: 0.62,
+    reverse: false,
+    reference: null,
+    mode: "object",
+    draft: null,
+    result: null,
+    status: "",
+    saved: false,
+  },
 };
 
 const copy = {
@@ -34,6 +49,51 @@ const copy = {
     observations: "Observations",
     tracks: "Tracks",
     timeline: "Confirmed crossings",
+    cameraHealth: "Camera health",
+    noChannel: "No recorder channel is configured. Live counting stays off until an admin connects RTSP.",
+    openDispatch: "Open a dispatch",
+    startVisit: "Start visit",
+    closeDispatch: "Close dispatch",
+    liveDispatch: "Live dispatch",
+    isolatedReplay: "Isolated replay",
+    noPending: "No pending movements.",
+    supervisorRequired: "Supervisor review required",
+    confirm: "Confirm",
+    reject: "Reject",
+    assistantIdle: "The assistant is read-only. It uses the same totals as this dashboard.",
+    bagCount: "Bag count",
+    motionDeductions: "Motion deductions",
+    recording: "Recording",
+    startTime: "Start time",
+    timeZone: "Time zone",
+    analyzeReplay: "Analyze isolated replay",
+    setupTitle: "Cameras and counting setup",
+    setupHelp: "Open recorded footage, draw the object, set the gate, test the count, then save. Test counts stay isolated from production totals.",
+    identifyObject: "Identify object",
+    drawGate: "Draw counting gate",
+    reverseDirection: "Reverse load and unload",
+    testDetection: "Test detection",
+    saveConfig: "Save configuration",
+    objectName: "Object name",
+    warehouseLine: "Warehouse line",
+    truckLine: "Truck line",
+    liveCountingOff: "Live camera counting is not running in this pilot. Use recorded footage to configure and test.",
+    openPreview: "Open preview",
+    clearSelection: "Clear selection",
+    chosenFile: "Selected recording",
+    loginHint: "Local pilot for one camera, one lane, and a traceable bag count.",
+    accounts: "Development accounts: viewer, operator, supervisor, admin. Password matches the username.",
+    coverageIncomplete: "Coverage is incomplete. A final dispatch claim is blocked.",
+    coverageComplete: "Coverage complete",
+    shortfall: "Provisional shortfall of bags:",
+    difference: "Difference of bags:",
+    countMatches: "Count matches the order",
+    pendingReasons: "Pending reasons",
+    none: "none",
+    dispatch: "Dispatch",
+    expectedBags: "Expected bags",
+    loadedWord: "loaded",
+    returnedWord: "returned",
   },
   ta: {
     signIn: "உள்நுழைக",
@@ -58,6 +118,51 @@ const copy = {
     observations: "கவனிப்புகள்",
     tracks: "தடங்கள்",
     timeline: "உறுதிசெய்யப்பட்ட கடப்புகள்",
+    cameraHealth: "கேமரா நிலை",
+    noChannel: "பதிவு சேனல் அமைக்கப்படவில்லை. நிர்வாகி RTSP இணைக்கும் வரை நேரடி எண்ணிக்கை அணைக்கப்பட்டிருக்கும்.",
+    openDispatch: "அனுப்பீட்டைத் தொடங்கு",
+    startVisit: "வருகையைத் தொடங்கு",
+    closeDispatch: "அனுப்பீட்டை முடி",
+    liveDispatch: "நேரடி அனுப்பீடு",
+    isolatedReplay: "தனிமைப்படுத்தப்பட்ட மறுஇயக்கம்",
+    noPending: "நிலுவை இயக்கங்கள் இல்லை.",
+    supervisorRequired: "மேற்பார்வையாளர் மதிப்பாய்வு தேவை",
+    confirm: "உறுதிசெய்",
+    reject: "நிராகரி",
+    assistantIdle: "உதவியாளர் படிக்க மட்டும். இந்த பலகையின் அதே மொத்தங்களைப் பயன்படுத்துகிறது.",
+    bagCount: "மூட்டை எண்ணிக்கை",
+    motionDeductions: "இயக்கக் கழிவுகள்",
+    recording: "பதிவு",
+    startTime: "தொடக்க நேரம்",
+    timeZone: "நேர மண்டலம்",
+    analyzeReplay: "தனிமைப்படுத்தப்பட்ட மறுஇயக்கத்தை பகுப்பாய்வு செய்",
+    setupTitle: "கேமரா மற்றும் எண்ணிக்கை அமைப்பு",
+    setupHelp: "பதிவு செய்யப்பட்ட காணொளியைத் திறந்து, பொருளை வரைந்து, வாயிலை அமைத்து, எண்ணிக்கையைச் சோதித்து, பிறகு சேமிக்கவும். சோதனை எண்ணிக்கை உற்பத்தி மொத்தங்களை மாற்றாது.",
+    identifyObject: "பொருளை அடையாளம் காண்",
+    drawGate: "எண்ணிக்கை வாயிலை வரை",
+    reverseDirection: "ஏற்றம் மற்றும் இறக்கத்தை மாற்று",
+    testDetection: "கண்டறிதலைச் சோதி",
+    saveConfig: "அமைப்பைச் சேமி",
+    objectName: "பொருளின் பெயர்",
+    warehouseLine: "கிடங்கு கோடு",
+    truckLine: "லாரி கோடு",
+    liveCountingOff: "இந்த முன்னோட்டத்தில் நேரடி கேமரா எண்ணிக்கை இயங்கவில்லை. அமைக்கவும் சோதிக்கவும் பதிவு செய்யப்பட்ட காணொளியைப் பயன்படுத்தவும்.",
+    openPreview: "முன்னோட்டத்தைத் திற",
+    clearSelection: "தேர்வை அழி",
+    chosenFile: "தேர்ந்தெடுத்த பதிவு",
+    loginHint: "ஒரு கேமரா, ஒரு பாதை, கண்காணிக்கக்கூடிய மூட்டை எண்ணிக்கைக்கான உள்ளூர் முன்னோட்டம்.",
+    accounts: "மேம்பாட்டு கணக்குகள்: viewer, operator, supervisor, admin. கடவுச்சொல் பயனர் பெயருடன் பொருந்தும்.",
+    coverageIncomplete: "கவரேஜ் முழுமையடையவில்லை. இறுதி அனுப்பீட்டு கூற்று தடுக்கப்பட்டுள்ளது.",
+    coverageComplete: "கவரேஜ் முழுமையானது",
+    shortfall: "தற்காலிக குறைவு மூட்டைகள்:",
+    difference: "வேறுபாடு மூட்டைகள்:",
+    countMatches: "எண்ணிக்கை ஆணையுடன் பொருந்துகிறது",
+    pendingReasons: "நிலுவை காரணங்கள்",
+    none: "இல்லை",
+    dispatch: "அனுப்பீடு",
+    expectedBags: "எதிர்பார்க்கும் மூட்டைகள்",
+    loadedWord: "ஏற்றியவை",
+    returnedWord: "திரும்பியவை",
   },
 };
 
@@ -67,20 +172,26 @@ async function api(path, options = {}) {
     headers: options.body instanceof FormData ? undefined : { "Content-Type": "application/json" },
     ...options,
   });
-  if (response.status === 401) {
-    state.user = null;
-    render();
-    throw new Error("Sign in required");
-  }
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    if (path !== "/v1/login") {
+      state.user = null;
+      render();
+    }
+    throw new Error(data.detail || "Sign in required");
+  }
   if (!response.ok) {
-    throw new Error(data.detail || "Request failed");
+    throw new Error(typeof data.detail === "string" ? data.detail : "Request failed");
   }
   return data;
 }
 
 function t(key) {
   return copy[state.language][key];
+}
+
+function canConfigure() {
+  return state.user && ["operator", "supervisor", "admin"].includes(state.user.role);
 }
 
 async function boot() {
@@ -101,6 +212,15 @@ async function loadJob(jobId) {
   state.jobs = (await api("/v1/dispatches")).items;
   state.health = await api("/v1/cameras/CAM-03/health");
   state.analytics = await api(`/v1/dispatches/${jobId}/analytics`);
+  if (canConfigure()) {
+    const config = await api("/v1/setup/config");
+    state.setup.objectName = config.object_name;
+    state.setup.aMax = config.a_max;
+    state.setup.bMin = config.b_min;
+    state.setup.reverse = Boolean(config.reverse_direction);
+    state.setup.reference = config.reference;
+    state.setup.saved = Boolean(config.saved);
+  }
 }
 
 function render() {
@@ -111,11 +231,11 @@ function render() {
         <form class="login-card stack" id="login-form">
           <div class="brand"><strong>AMIUGO AI</strong><span>Warehouse loading and unloading</span></div>
           <h1>${t("signIn")}</h1>
-          <p>Local pilot for one camera, one lane, and a traceable bag count.</p>
+          <p>${t("loginHint")}</p>
           <label>${t("username")}<input name="username" value="supervisor" autocomplete="username" /></label>
           <label>${t("password")}<input name="password" type="password" value="supervisor" autocomplete="current-password" /></label>
           <button type="submit">${t("signIn")}</button>
-          <p class="note">Development accounts: viewer, operator, supervisor, admin. Password matches the username.</p>
+          <p class="note">${t("accounts")}</p>
           <p class="error" id="login-error"></p>
         </form>
       </main>`;
@@ -126,12 +246,12 @@ function render() {
   const s = state.summary;
   const shortfall =
     s.coverage !== "complete"
-      ? "Coverage is incomplete. A final dispatch claim is blocked."
+      ? t("coverageIncomplete")
       : s.pending
-        ? `Coverage complete · Provisional shortfall of ${s.variance} bags`
+        ? `${t("coverageComplete")} · ${t("shortfall")} ${s.variance}`
         : s.variance
-          ? `Difference of ${s.variance} bags`
-          : "Coverage complete · Count matches the order";
+          ? `${t("difference")} ${s.variance}`
+          : `${t("coverageComplete")} · ${t("countMatches")}`;
 
   root.innerHTML = `
     <div class="shell">
@@ -150,7 +270,7 @@ function render() {
           <div class="panel">
             <div class="row" style="justify-content:space-between;align-items:center">
               <h2>${s.job_id} · REV ${s.revision}</h2>
-              <span class="muted">${s.isolated ? "Isolated replay" : "Live dispatch"}</span>
+              <span class="muted">${s.isolated ? t("isolatedReplay") : t("liveDispatch")}</span>
             </div>
             ${s.illustrative ? `<p class="note">${t("illustrative")}</p>` : ""}
             <div class="metrics">
@@ -165,7 +285,7 @@ function render() {
               ${state.user.role === "supervisor" || state.user.role === "admin" ? `<button class="secondary" id="export-btn">${t("exportCsv")}</button>` : ""}
               ${
                 !s.isolated && !s.closed_utc && ["operator", "supervisor", "admin"].includes(state.user.role)
-                  ? `<button class="secondary" id="close-btn">Close dispatch</button>`
+                  ? `<button class="secondary" id="close-btn">${t("closeDispatch")}</button>`
                   : ""
               }
             </div>
@@ -181,6 +301,7 @@ function render() {
           <div class="panel" style="margin-top:18px">
             ${analyticsPanel(state.analytics)}
           </div>
+          ${canConfigure() ? setupPanel() : ""}
           <div class="panel" style="margin-top:18px">
             <h2>${t("review")}</h2>
             <div class="event-list" id="event-list">
@@ -198,28 +319,29 @@ function render() {
                       ${
                         state.user.role === "supervisor" || state.user.role === "admin"
                           ? `<div class="row">
-                              <button data-confirm="${event.event_id}">Confirm</button>
-                              <button class="secondary" data-reject="${event.event_id}">Reject</button>
+                              <button data-confirm="${event.event_id}">${t("confirm")}</button>
+                              <button class="secondary" data-reject="${event.event_id}">${t("reject")}</button>
                             </div>`
-                          : `<span class="muted">Supervisor review required</span>`
+                          : `<span class="muted">${t("supervisorRequired")}</span>`
                       }
                     </article>`
                       )
                       .join("")
-                  : `<p class="muted">No pending movements.</p>`
+                  : `<p class="muted">${t("noPending")}</p>`
               }
             </div>
           </div>
         </section>
         <aside class="stack">
           <section class="panel">
-            <h2>Camera health</h2>
+            <h2>${t("cameraHealth")}</h2>
             <p><strong>${state.health.camera_id}</strong> · ${state.health.health}</p>
             <p class="note">${
               state.health.source_configured
                 ? `Last frame ${state.health.last_frame_utc || "none"}`
-                : "No recorder channel is configured. Live counting stays off until an admin connects RTSP."
+                : t("noChannel")
             }</p>
+            <p class="note">${t("liveCountingOff")}</p>
             ${
               state.health.missing_intervals.length
                 ? `<p class="note">Coverage gaps: ${state.health.missing_intervals.length}</p>`
@@ -238,11 +360,11 @@ function render() {
           ${
             ["operator", "supervisor", "admin"].includes(state.user.role)
               ? `<section class="panel">
-                  <h2>Open a dispatch</h2>
+                  <h2>${t("openDispatch")}</h2>
                   <form id="open-form" class="stack">
-                    <label>Dispatch<input name="job_id" value="D-105" required /></label>
-                    <label>Expected bags<input name="expected_units" type="number" value="500" /></label>
-                    <button type="submit">Start visit</button>
+                    <label>${t("dispatch")}<input name="job_id" value="D-105" required /></label>
+                    <label>${t("expectedBags")}<input name="expected_units" type="number" value="500" /></label>
+                    <button type="submit">${t("startVisit")}</button>
                   </form>
                   <p class="note" id="open-status"></p>
                 </section>`
@@ -253,22 +375,26 @@ function render() {
             <textarea id="question">Open the loading report for dispatch D-104 and show how many bags are missing.</textarea>
             <div class="row" style="margin-top:10px">
               <button id="ask-btn">${t("send")}</button>
-              <button class="secondary" id="ask-count">Bag count</button>
-              <button class="secondary" id="ask-motion">Motion deductions</button>
+              <button class="secondary" id="ask-count">${t("bagCount")}</button>
+              <button class="secondary" id="ask-motion">${t("motionDeductions")}</button>
             </div>
-            <div class="answer" id="answer">${state.answer || "The assistant is read-only. It uses the same totals as this dashboard."}</div>
+            <div class="answer" id="answer">${state.answer || t("assistantIdle")}</div>
           </section>
-          <section class="panel">
+          ${
+            canConfigure()
+              ? `<section class="panel">
             <h2>${t("importTitle")}</h2>
             <p class="note">${t("importHelp")}</p>
             <form id="import-form" class="stack">
-              <label>Recording<input type="file" name="file" accept=".mp4,.avi,.mov" required /></label>
-              <label>Start time<input name="start_time" value="2026-12-23T10:00:00+05:30" required /></label>
-              <label>Time zone<input name="time_zone" value="Asia/Kolkata" required /></label>
-              <button type="submit">Analyze isolated replay</button>
+              <label>${t("recording")}<input type="file" name="file" accept=".mp4,.avi,.mov" required /></label>
+              <label>${t("startTime")}<input name="start_time" value="2026-12-23T10:00:00+05:30" required /></label>
+              <label>${t("timeZone")}<input name="time_zone" value="Asia/Kolkata" required /></label>
+              <button type="submit">${t("analyzeReplay")}</button>
             </form>
             <p class="note" id="import-status"></p>
-          </section>
+          </section>`
+              : ""
+          }
         </aside>
       </main>
     </div>`;
@@ -285,7 +411,8 @@ function render() {
   document.getElementById("ask-btn").onclick = onAsk;
   document.getElementById("ask-count").onclick = () => askPreset(`How many bags are missing on ${state.jobId}?`);
   document.getElementById("ask-motion").onclick = () => askPreset(`Show the motion deductions for ${state.jobId}`);
-  document.getElementById("import-form").onsubmit = onImport;
+  const importForm = document.getElementById("import-form");
+  if (importForm) importForm.onsubmit = onImport;
   document.querySelectorAll("[data-job]").forEach((button) => {
     button.onclick = async () => {
       await loadJob(button.dataset.job);
@@ -352,6 +479,252 @@ function render() {
   document.querySelectorAll("[data-reject]").forEach((button) => {
     button.onclick = () => onReview(button.dataset.reject, "reject");
   });
+  bindSetup();
+}
+
+function setupPanel() {
+  const setup = state.setup;
+  const result = setup.result
+    ? `<div class="metrics analytics-metrics">
+        <div class="metric"><b>${setup.result.loaded}</b><span>${t("loaded")}</span></div>
+        <div class="metric"><b>${setup.result.unloaded}</b><span>${t("returned")}</span></div>
+        <div class="metric"><b>${setup.result.pending}</b><span>${t("pending")}</span></div>
+        <div class="metric"><b>${setup.result.turnbacks}</b><span>${t("turnbacks")}</span></div>
+      </div>
+      <p class="note">${setup.result.note}</p>
+      ${setup.result.warning ? `<p class="note">${setup.result.warning}</p>` : ""}`
+    : "";
+  return `
+    <div class="panel" style="margin-top:18px" id="setup-panel">
+      <h2>${t("setupTitle")}</h2>
+      <p class="note">${t("setupHelp")}</p>
+      <form id="setup-preview-form" class="stack">
+        <label>${t("recording")}<input type="file" id="setup-file" accept=".mp4,.avi,.mov" required /></label>
+        <button type="submit">${t("openPreview")}</button>
+      </form>
+      ${setup.fileName ? `<p class="note">${t("chosenFile")}: ${setup.fileName}</p>` : ""}
+      ${
+        setup.frame
+          ? `<div class="setup-stage">
+              <canvas id="setup-canvas" width="640" height="360"></canvas>
+            </div>
+            <div class="row" style="margin-top:12px">
+              <button class="secondary ${setup.mode === "object" ? "active" : ""}" id="mode-object">${t("identifyObject")}</button>
+              <button class="secondary ${setup.mode === "gate" ? "active" : ""}" id="mode-gate">${t("drawGate")}</button>
+              <button class="secondary" id="clear-selection">${t("clearSelection")}</button>
+            </div>
+            <div class="setup-fields">
+              <label>${t("objectName")}<input id="object-name" value="${setup.objectName}" /></label>
+              <label>${t("warehouseLine")}<input id="a-max" type="number" min="0.06" max="0.88" step="0.01" value="${setup.aMax}" /></label>
+              <label>${t("truckLine")}<input id="b-min" type="number" min="0.12" max="0.94" step="0.01" value="${setup.bMin}" /></label>
+            </div>
+            <label class="check"><input id="reverse-direction" type="checkbox" ${setup.reverse ? "checked" : ""} /> ${t("reverseDirection")}</label>
+            <div class="row" style="margin-top:12px">
+              <button id="test-setup">${t("testDetection")}</button>
+              <button class="secondary" id="save-setup">${t("saveConfig")}</button>
+            </div>`
+          : ""
+      }
+      <p class="note" id="setup-status">${setup.status || (setup.saved ? "Saved configuration is loaded." : "")}</p>
+      ${result}
+    </div>`;
+}
+
+function bindSetup() {
+  const previewForm = document.getElementById("setup-preview-form");
+  if (!previewForm) return;
+  previewForm.onsubmit = onSetupPreview;
+  const canvas = document.getElementById("setup-canvas");
+  if (!canvas) return;
+  drawSetup();
+  canvas.onpointerdown = onCanvasDown;
+  canvas.onpointermove = onCanvasMove;
+  canvas.onpointerup = onCanvasUp;
+  document.getElementById("mode-object").onclick = () => {
+    state.setup.mode = "object";
+    render();
+  };
+  document.getElementById("mode-gate").onclick = () => {
+    state.setup.mode = "gate";
+    render();
+  };
+  document.getElementById("clear-selection").onclick = () => {
+    state.setup.reference = null;
+    state.setup.draft = null;
+    render();
+  };
+  document.getElementById("object-name").onchange = (event) => {
+    state.setup.objectName = event.target.value.trim() || "sack";
+  };
+  document.getElementById("a-max").onchange = (event) => {
+    state.setup.aMax = Number(event.target.value);
+    drawSetup();
+  };
+  document.getElementById("b-min").onchange = (event) => {
+    state.setup.bMin = Number(event.target.value);
+    drawSetup();
+  };
+  document.getElementById("reverse-direction").onchange = (event) => {
+    state.setup.reverse = event.target.checked;
+  };
+  document.getElementById("test-setup").onclick = onSetupTest;
+  document.getElementById("save-setup").onclick = onSetupSave;
+}
+
+function canvasPoint(canvas, event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+    y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
+  };
+}
+
+function onCanvasDown(event) {
+  const canvas = event.currentTarget;
+  canvas.setPointerCapture(event.pointerId);
+  const point = canvasPoint(canvas, event);
+  if (state.setup.mode === "gate") {
+    if (Math.abs(point.x - state.setup.aMax) <= Math.abs(point.x - state.setup.bMin)) {
+      state.setup.aMax = Number(point.x.toFixed(3));
+    } else {
+      state.setup.bMin = Number(point.x.toFixed(3));
+    }
+    drawSetup();
+    return;
+  }
+  state.setup.draft = { x: point.x, y: point.y, w: 0, h: 0, originX: point.x, originY: point.y };
+}
+
+function onCanvasMove(event) {
+  if (!state.setup.draft || state.setup.mode !== "object") return;
+  const point = canvasPoint(event.currentTarget, event);
+  const originX = state.setup.draft.originX;
+  const originY = state.setup.draft.originY;
+  state.setup.draft = {
+    originX,
+    originY,
+    x: Math.min(originX, point.x),
+    y: Math.min(originY, point.y),
+    w: Math.abs(point.x - originX),
+    h: Math.abs(point.y - originY),
+  };
+  drawSetup();
+}
+
+function onCanvasUp() {
+  if (!state.setup.draft) return;
+  if (state.setup.draft.w > 0.02 && state.setup.draft.h > 0.02) {
+    state.setup.reference = {
+      x: state.setup.draft.x,
+      y: state.setup.draft.y,
+      w: state.setup.draft.w,
+      h: state.setup.draft.h,
+    };
+  }
+  state.setup.draft = null;
+  render();
+}
+
+function drawSetup() {
+  const canvas = document.getElementById("setup-canvas");
+  if (!canvas || !state.setup.frame) return;
+  const image = new Image();
+  image.onload = () => {
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const aX = state.setup.aMax * canvas.width;
+    const bX = state.setup.bMin * canvas.width;
+    ctx.fillStyle = "rgba(61, 190, 140, 0.16)";
+    ctx.fillRect(0, 0, aX, canvas.height);
+    ctx.fillStyle = "rgba(224, 161, 74, 0.16)";
+    ctx.fillRect(bX, 0, canvas.width - bX, canvas.height);
+    ctx.strokeStyle = "#3dbe8c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(aX, 0);
+    ctx.lineTo(aX, canvas.height);
+    ctx.stroke();
+    ctx.strokeStyle = "#e0a14a";
+    ctx.beginPath();
+    ctx.moveTo(bX, 0);
+    ctx.lineTo(bX, canvas.height);
+    ctx.stroke();
+    const box = state.setup.draft || state.setup.reference;
+    if (box) {
+      ctx.strokeStyle = "#7ec8ff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(box.x * canvas.width, box.y * canvas.height, box.w * canvas.width, box.h * canvas.height);
+    }
+  };
+  image.src = state.setup.frame;
+}
+
+async function onSetupPreview(event) {
+  event.preventDefault();
+  const file = document.getElementById("setup-file").files[0];
+  if (!file) return;
+  state.setup.file = file;
+  state.setup.fileName = file.name;
+  state.setup.status = "Opening preview…";
+  state.setup.result = null;
+  render();
+  const body = new FormData();
+  body.append("file", file);
+  try {
+    const preview = await api("/v1/setup/preview", { method: "POST", body });
+    state.setup.frame = preview.frame;
+    state.setup.status = preview.note;
+  } catch (error) {
+    state.setup.status = error.message;
+  }
+  render();
+}
+
+function setupFormData() {
+  const body = new FormData();
+  body.append("file", state.setup.file);
+  body.append("object_name", state.setup.objectName);
+  body.append("a_max", String(state.setup.aMax));
+  body.append("b_min", String(state.setup.bMin));
+  body.append("reverse_direction", state.setup.reverse ? "true" : "false");
+  if (state.setup.reference) body.append("reference_json", JSON.stringify(state.setup.reference));
+  return body;
+}
+
+async function onSetupTest() {
+  if (!state.setup.file) return;
+  state.setup.status = "Testing detection on this recording…";
+  render();
+  try {
+    state.setup.result = await api("/v1/setup/test", { method: "POST", body: setupFormData() });
+    state.setup.status = state.setup.result.warning
+      || `${state.setup.result.loaded} loaded, ${state.setup.result.unloaded} returned. Production totals were not changed.`;
+  } catch (error) {
+    state.setup.status = error.message;
+  }
+  render();
+}
+
+async function onSetupSave() {
+  try {
+    const saved = await api("/v1/setup/config", {
+      method: "POST",
+      body: JSON.stringify({
+        object_name: state.setup.objectName,
+        a_max: state.setup.aMax,
+        b_min: state.setup.bMin,
+        reverse_direction: state.setup.reverse,
+        reference: state.setup.reference,
+      }),
+    });
+    state.setup.saved = true;
+    state.setup.status = `Saved ${saved.object_name} counting for ${saved.camera_id}.`;
+  } catch (error) {
+    state.setup.status = error.message;
+  }
+  render();
 }
 
 async function onLogin(event) {
@@ -375,11 +748,11 @@ function analyticsPanel(analytics) {
   const motion = analytics.motion;
   const reasons = analytics.pending_reasons.length
     ? analytics.pending_reasons.map((item) => `${item.reason} ${item.count}`).join(" · ")
-    : "none";
+    : t("none");
   const timeline = analytics.timeline
     .map(
       (bucket) =>
-        `<div class="timeline-row"><span>+${Math.round(bucket.offset_s / 60)}m</span><b>${bucket.loaded}</b><span>loaded</span><b>${bucket.returned}</b><span>returned</span></div>`,
+        `<div class="timeline-row"><span>+${Math.round(bucket.offset_s / 60)}m</span><b>${bucket.loaded}</b><span>${t("loadedWord")}</span><b>${bucket.returned}</b><span>${t("returnedWord")}</span></div>`,
     )
     .join("");
   return `
@@ -390,7 +763,7 @@ function analyticsPanel(analytics) {
       <div class="metric"><b>${motion.turnbacks ?? "—"}</b><span>${t("turnbacks")}</span></div>
       <div class="metric"><b>${motion.observation_count ?? "—"}</b><span>${t("observations")}</span></div>
     </div>
-    <p class="note">Pending reasons: ${reasons}</p>
+    <p class="note">${t("pendingReasons")}: ${reasons}</p>
     <p class="note">${motion.available ? `${motion.track_count} ${t("tracks").toLowerCase()} · ${motion.detector}` : motion.note}</p>
     <p class="note">${analytics.rule}</p>
     ${timeline ? `<h2>${t("timeline")}</h2><div class="timeline">${timeline}</div>` : ""}

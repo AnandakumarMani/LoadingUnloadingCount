@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import base64
 import csv
 import io
+import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -20,7 +22,8 @@ from amiugo import db
 from amiugo.camera import get_camera, refresh_health, save_source
 from amiugo.db import connect, row_dict, rows
 from amiugo.ledger import summarize_dispatch
-from amiugo.media import MediaError, analyze_fixture_clip, probe_media, sha256_file
+from amiugo.media import MediaError, analyze_fixture_clip, preview_frame, probe_media, sha256_file
+from amiugo.reference import detect_reference_blobs, sample_reference
 from amiugo.seed import CAMERA_ID, LANE_ID, SITE_ID, seed_if_empty
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,6 +65,14 @@ class OpenDispatchBody(BaseModel):
 
 class SourceBody(BaseModel):
     stream_url: str
+
+
+class CountingConfigBody(BaseModel):
+    object_name: str = Field(min_length=1, max_length=80)
+    a_max: float = Field(gt=0.05, lt=0.9)
+    b_min: float = Field(gt=0.1, lt=0.95)
+    reverse_direction: bool = False
+    reference: dict[str, float] | None = None
 
 
 def now_utc() -> str:
@@ -118,6 +129,48 @@ def dispatch_summary(job_id: str, user: dict[str, Any], revision: int | None = N
     summary["job_status"] = job["status"]
     summary["isolated"] = bool(job["isolated"])
     return summary
+
+
+def saved_counting_config() -> dict[str, Any]:
+    with connect() as conn:
+        row = row_dict(conn.execute("SELECT * FROM counting_configs WHERE camera_id = ?", (CAMERA_ID,)).fetchone())
+    if not row:
+        return {
+            "camera_id": CAMERA_ID,
+            "object_name": "sack",
+            "a_max": 0.38,
+            "b_min": 0.62,
+            "reverse_direction": False,
+            "reference": None,
+            "saved": False,
+        }
+    return {
+        "camera_id": CAMERA_ID,
+        "object_name": row["object_name"],
+        "a_max": row["a_max"],
+        "b_min": row["b_min"],
+        "reverse_direction": bool(row["reverse_direction"]),
+        "reference": json.loads(row["reference_json"]) if row["reference_json"] else None,
+        "saved": True,
+    }
+
+
+def detector_for_config(path: Path, reference: dict[str, float] | None):
+    if not reference:
+        return None, "fixture-blob"
+    sample = sample_reference(preview_frame(path), reference)
+    return (lambda image, sample=sample: detect_reference_blobs(image, sample)), "reference-match"
+
+
+def apply_direction(events: list[dict[str, Any]], reverse: bool) -> list[dict[str, Any]]:
+    if not reverse:
+        return events
+    swapped = []
+    for event in events:
+        item = dict(event)
+        item["direction"] = "unload" if event["direction"] == "load" else "load"
+        swapped.append(item)
+    return swapped
 
 
 def motion_report(job_id: str) -> dict[str, Any] | None:
@@ -527,7 +580,10 @@ async def import_recording(
             "summary": dispatch_summary(existing["job_id"], user),
         }
 
-    analysis = analyze_fixture_clip(dest)
+    config = saved_counting_config()
+    detector, detector_name = detector_for_config(dest, config["reference"] if config["saved"] else None)
+    analysis = analyze_fixture_clip(dest, detector=detector, a_max=config["a_max"], b_min=config["b_min"])
+    analysis["events"] = apply_direction(analysis["events"], config["reverse_direction"])
     job_id = f"R-{digest[:8].upper()}"
     run_id = f"run-{digest[:8]}"
     opened = datetime.now(timezone.utc).isoformat()
@@ -559,14 +615,15 @@ async def import_recording(
             """
             INSERT INTO motion_reports (
                 job_id, observation_count, track_count, turnbacks, detector, note
-            ) VALUES (?, ?, ?, ?, 'fixture-blob', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 job_id,
                 analysis["observation_count"],
                 analysis["track_count"],
                 analysis["turnbacks"],
-                "Replay is isolated from live dispatch totals. The fixture detector is not a site-validated bag model.",
+                detector_name,
+                "Replay is isolated from live dispatch totals. The selected detector is not a site-validated bag model.",
             ),
         )
         for index, event in enumerate(analysis["events"], start=1):
@@ -599,11 +656,156 @@ async def import_recording(
         "run_id": run_id,
         "job_id": job_id,
         "probe": probe,
-        "detector": "fixture-blob",
-        "note": "Replay is isolated from live dispatch totals. The fixture detector is not a site-validated bag model.",
+        "detector": detector_name,
+        "note": "Replay is isolated from live dispatch totals. The selected detector is not a site-validated bag model.",
         "summary": dispatch_summary(job_id, user),
         "analytics": dispatch_analytics(job_id, user),
         "dispatch_ref": dispatch_ref,
+    }
+
+
+def _saved_upload(file_bytes: bytes, filename: str) -> Path:
+    suffix = Path(filename or "clip.mp4").suffix.lower() or ".mp4"
+    dest = db.UPLOAD_DIR / f"{uuid.uuid4()}{suffix}"
+    dest.write_bytes(file_bytes)
+    return dest
+
+
+def _frame_data_url(image) -> str:
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=80)
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
+def _validate_reference(reference: dict[str, float] | None) -> dict[str, float] | None:
+    if not reference:
+        return None
+    try:
+        box = {key: float(reference[key]) for key in ("x", "y", "w", "h")}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Draw a box around the object before saving.") from exc
+    if box["w"] <= 0.01 or box["h"] <= 0.01:
+        raise HTTPException(status_code=422, detail="Draw a larger box around the object.")
+    return box
+
+
+@app.get("/v1/setup/config")
+def get_counting_config(request: Request) -> dict[str, Any]:
+    current_user(request)
+    return saved_counting_config()
+
+
+@app.post("/v1/setup/config")
+def save_counting_config(body: CountingConfigBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "operator"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    if body.b_min <= body.a_max + 0.05:
+        raise HTTPException(status_code=422, detail="The counting gate needs a warehouse side and a truck side.")
+    reference = _validate_reference(body.reference)
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO counting_configs (
+                camera_id, object_name, a_max, b_min, reverse_direction, reference_json, updated_utc
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(camera_id) DO UPDATE SET
+                object_name = excluded.object_name,
+                a_max = excluded.a_max,
+                b_min = excluded.b_min,
+                reverse_direction = excluded.reverse_direction,
+                reference_json = excluded.reference_json,
+                updated_utc = excluded.updated_utc
+            """,
+            (
+                CAMERA_ID,
+                body.object_name.strip(),
+                body.a_max,
+                body.b_min,
+                1 if body.reverse_direction else 0,
+                json.dumps(reference) if reference else None,
+                now_utc(),
+            ),
+        )
+    audit(user["user_id"], "setup.config", CAMERA_ID, "ok")
+    return get_counting_config(request)
+
+
+@app.post("/v1/setup/preview")
+async def preview_recording(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "operator"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    dest = _saved_upload(await file.read(), file.filename or "clip.mp4")
+    try:
+        probe = probe_media(dest)
+        frame = preview_frame(dest)
+    except MediaError as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "preview_id": dest.name,
+        "probe": probe,
+        "frame": _frame_data_url(frame),
+        "note": "Pause on a clear frame, draw the object, then set the counting gate.",
+    }
+
+
+@app.post("/v1/setup/test")
+async def test_counting(
+    request: Request,
+    file: UploadFile = File(...),
+    object_name: str = Form("sack"),
+    a_max: float = Form(0.38),
+    b_min: float = Form(0.62),
+    reverse_direction: bool = Form(False),
+    reference_json: str = Form(""),
+) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "operator"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    if b_min <= a_max + 0.05:
+        raise HTTPException(status_code=422, detail="The counting gate needs a warehouse side and a truck side.")
+    dest = _saved_upload(await file.read(), file.filename or "clip.mp4")
+    try:
+        detector = None
+        detector_name = "fixture-blob"
+        if reference_json:
+            box = _validate_reference(json.loads(reference_json))
+            detector, detector_name = detector_for_config(dest, box)
+        analysis = analyze_fixture_clip(dest, detector=detector, a_max=a_max, b_min=b_min)
+        analysis["events"] = apply_direction(analysis["events"], reverse_direction)
+    except (MediaError, ValueError, json.JSONDecodeError, HTTPException) as exc:
+        dest.unlink(missing_ok=True)
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    confirmed = [event for event in analysis["events"] if event["state"] == "confirmed"]
+    loaded = sum(1 for event in confirmed if event["direction"] == "load")
+    unloaded = sum(1 for event in confirmed if event["direction"] == "unload")
+    pending = sum(1 for event in analysis["events"] if event["state"] == "pending")
+    audit(user["user_id"], "setup.test", object_name, "ok")
+    return {
+        "isolated": True,
+        "object_name": object_name,
+        "detector": detector_name,
+        "note": "Test counts stay isolated from production totals. Reference matching is not a site-validated model.",
+        "loaded": loaded,
+        "unloaded": unloaded,
+        "net": loaded - unloaded,
+        "reverse_direction": reverse_direction,
+        "pending": pending,
+        "turnbacks": analysis["turnbacks"],
+        "observation_count": analysis["observation_count"],
+        "track_count": analysis["track_count"],
+        "events": analysis["events"],
+        "warning": (
+            "No matching objects were found. Draw a box that covers the object, then test again."
+            if analysis["observation_count"] == 0
+            else None
+        ),
     }
 
 

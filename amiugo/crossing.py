@@ -13,8 +13,9 @@ Zone = Literal["A", "B", "GATE", "NONE"]
 Direction = Literal["load", "unload"]
 
 DWELL_S = 0.30
-MAX_TRANSIT_S = 8.0
+MAX_TRANSIT_S = 0.0
 MAX_GAP_S = 0.50
+GATE_HYSTERESIS = 0.015
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class _Track:
     dest: Zone | None = None
     zone_since: float | None = None
     last_zone: Zone = "NONE"
+    last_x: float | None = None
     last_t: float | None = None
     transit_start: float | None = None
     dest_since: float | None = None
@@ -56,6 +58,9 @@ class CrossingEngine:
     dwell_s: float = DWELL_S
     max_transit_s: float = MAX_TRANSIT_S
     max_gap_s: float = MAX_GAP_S
+    a_max: float = 0.38
+    b_min: float = 0.62
+    hysteresis: float = GATE_HYSTERESIS
     tracks: dict[str, _Track] = field(default_factory=dict)
     events: list[CrossingEvent] = field(default_factory=list)
     turnbacks: int = 0
@@ -65,6 +70,14 @@ class CrossingEngine:
         produced: list[CrossingEvent] = []
         if track.retired:
             return produced
+
+        obs = Observation(
+            t=obs.t,
+            track_id=obs.track_id,
+            x=obs.x,
+            y=obs.y,
+            zone=classify_zone(obs.x, track.last_zone, self.a_max, self.b_min, self.hysteresis),
+        )
 
         if track.last_t is not None and obs.t - track.last_t > self.max_gap_s:
             if track.phase == "transit":
@@ -88,6 +101,7 @@ class CrossingEngine:
             event.track_id = obs.track_id
         track.last_t = obs.t
         track.last_zone = obs.zone
+        track.last_x = obs.x
         self.events.extend(produced)
         return produced
 
@@ -121,13 +135,19 @@ class CrossingEngine:
         track.dest = "B" if origin == "A" else "A"
         track.transit_start = obs.t
         track.dest_since = obs.t if obs.zone == track.dest else None
-        track.crossed_gate = obs.zone == "GATE"
+        track.crossed_gate = obs.zone == "GATE" or segment_crosses_gate(
+            track.last_x, obs.x, self.a_max, self.b_min
+        )
 
     def _advance_transit(self, track: _Track, obs: Observation) -> list[CrossingEvent]:
         produced: list[CrossingEvent] = []
-        if obs.zone == "GATE":
+        if obs.zone == "GATE" or segment_crosses_gate(track.last_x, obs.x, self.a_max, self.b_min):
             track.crossed_gate = True
-        if track.transit_start is not None and obs.t - track.transit_start > self.max_transit_s:
+        if (
+            self.max_transit_s > 0
+            and track.transit_start is not None
+            and obs.t - track.transit_start > self.max_transit_s
+        ):
             produced.append(self._pending(track, obs.t, "transit_timeout"))
             return produced
         if obs.zone == track.origin:
@@ -204,3 +224,30 @@ def zone_for_x(x: float, a_max: float = 0.38, b_min: float = 0.62) -> Zone:
     if x > b_min:
         return "B"
     return "GATE"
+
+
+def classify_zone(
+    x: float,
+    last_zone: Zone,
+    a_max: float = 0.38,
+    b_min: float = 0.62,
+    hysteresis: float = GATE_HYSTERESIS,
+) -> Zone:
+    if last_zone == "A" and x < a_max + hysteresis:
+        return "A"
+    if last_zone == "B" and x > b_min - hysteresis:
+        return "B"
+    if last_zone == "GATE":
+        if x < a_max - hysteresis:
+            return "A"
+        if x > b_min + hysteresis:
+            return "B"
+        return "GATE"
+    return zone_for_x(x, a_max, b_min)
+
+
+def segment_crosses_gate(x0: float | None, x1: float, a_max: float, b_min: float) -> bool:
+    if x0 is None:
+        return False
+    low, high = (x0, x1) if x0 <= x1 else (x1, x0)
+    return low <= b_min and high >= a_max

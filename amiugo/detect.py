@@ -62,39 +62,62 @@ def detect_fixture_blobs(image: Image.Image) -> list[Detection]:
 
 
 class CentroidTracker:
-    def __init__(self, max_distance: float = 0.12, max_missed: int = 5) -> None:
+    def __init__(self, max_distance: float = 0.12, max_missed: int = 8) -> None:
         self.max_distance = max_distance
         self.max_missed = max_missed
         self.next_id = 1
         self.tracks: dict[str, Detection] = {}
+        self.previous: dict[str, Detection] = {}
         self.missed: dict[str, int] = {}
+
+    def _predict(self, track_id: str) -> Detection:
+        last = self.tracks[track_id]
+        previous = self.previous.get(track_id)
+        if previous is None:
+            return last
+        return Detection(x=last.x + (last.x - previous.x), y=last.y + (last.y - previous.y))
+
+    def _limit(self, track_id: str) -> float:
+        last = self.tracks[track_id]
+        previous = self.previous.get(track_id)
+        if previous is None:
+            return max(self.max_distance, 0.22)
+        speed = ((last.x - previous.x) ** 2 + (last.y - previous.y) ** 2) ** 0.5
+        return min(0.40, max(self.max_distance, speed * 1.8 + 0.05))
 
     def update(self, detections: list[Detection]) -> list[tuple[str, Detection]]:
         visible: list[tuple[str, Detection]] = []
         surviving: dict[str, Detection] = {}
         unused = detections[:]
-        unmatched_tracks = []
-        for track_id, last in self.tracks.items():
-            if not unused:
-                unmatched_tracks.append(track_id)
+        candidates: list[tuple[float, str, Detection]] = []
+        for track_id in self.tracks:
+            predicted = self._predict(track_id)
+            limit = self._limit(track_id)
+            for det in unused:
+                dist = ((det.x - predicted.x) ** 2 + 2 * (det.y - predicted.y) ** 2) ** 0.5
+                if dist <= limit:
+                    candidates.append((dist, track_id, det))
+        candidates.sort(key=lambda item: item[0])
+        claimed_tracks: set[str] = set()
+        claimed_dets: set[int] = set()
+        for _, track_id, det in candidates:
+            det_id = id(det)
+            if track_id in claimed_tracks or det_id in claimed_dets:
                 continue
-            best = min(
-                unused,
-                key=lambda d: (d.x - last.x) ** 2 + 2 * (d.y - last.y) ** 2,
-            )
-            dist = ((best.x - last.x) ** 2 + (best.y - last.y) ** 2) ** 0.5
-            if dist <= self.max_distance:
-                visible.append((track_id, best))
-                surviving[track_id] = best
-                unused.remove(best)
-                self.missed[track_id] = 0
-            else:
-                unmatched_tracks.append(track_id)
-        for track_id in unmatched_tracks:
+            claimed_tracks.add(track_id)
+            claimed_dets.add(det_id)
+            visible.append((track_id, det))
+            surviving[track_id] = det
+            self.previous[track_id] = self.tracks[track_id]
+            self.missed[track_id] = 0
+            unused = [item for item in unused if item is not det]
+        for track_id, last in self.tracks.items():
+            if track_id in claimed_tracks:
+                continue
             missed = self.missed.get(track_id, 0) + 1
             if missed <= self.max_missed:
                 self.missed[track_id] = missed
-                surviving[track_id] = self.tracks[track_id]
+                surviving[track_id] = last
         for det in unused:
             track_id = f"T{self.next_id}"
             self.next_id += 1
@@ -102,15 +125,21 @@ class CentroidTracker:
             surviving[track_id] = det
             self.missed[track_id] = 0
         self.tracks = surviving
+        self.previous = {track_id: det for track_id, det in self.previous.items() if track_id in surviving}
         return visible
 
 
-def observations_from_frames(frames: list[tuple[float, Image.Image]]) -> list[Observation]:
+def observations_from_frames(
+    frames: list[tuple[float, Image.Image]],
+    detector=detect_fixture_blobs,
+    a_max: float = 0.38,
+    b_min: float = 0.62,
+) -> list[Observation]:
     tracker = CentroidTracker()
     observations: list[Observation] = []
     for t, image in frames:
-        for track_id, det in tracker.update(detect_fixture_blobs(image)):
+        for track_id, det in tracker.update(detector(image)):
             observations.append(
-                Observation(t=t, track_id=track_id, x=det.x, y=det.y, zone=zone_for_x(det.x))
+                Observation(t=t, track_id=track_id, x=det.x, y=det.y, zone=zone_for_x(det.x, a_max, b_min))
             )
     return observations

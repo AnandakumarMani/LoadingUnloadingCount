@@ -142,6 +142,15 @@ def init_db() -> None:
                 result TEXT NOT NULL,
                 request_id TEXT
             );
+            CREATE TABLE IF NOT EXISTS counting_configs (
+                camera_id TEXT PRIMARY KEY,
+                object_name TEXT NOT NULL,
+                a_max REAL NOT NULL,
+                b_min REAL NOT NULL,
+                reverse_direction INTEGER NOT NULL DEFAULT 0,
+                reference_json TEXT,
+                updated_utc TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS motion_reports (
                 job_id TEXT PRIMARY KEY,
                 observation_count INTEGER NOT NULL,
@@ -152,6 +161,11 @@ def init_db() -> None:
             );
             """
         )
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(counting_configs)")}
+        if "reverse_direction" not in columns:
+            conn.execute(
+                "ALTER TABLE counting_configs ADD COLUMN reverse_direction INTEGER NOT NULL DEFAULT 0"
+            )
 
 
 def row_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
