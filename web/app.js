@@ -7,6 +7,7 @@ const state = {
   jobs: [],
   health: null,
   answer: null,
+  question: "",
   analytics: null,
   setup: {
     file: null,
@@ -21,6 +22,7 @@ const state = {
     draft: null,
     result: null,
     status: "",
+    statusKind: "",
     saved: false,
   },
 };
@@ -34,6 +36,7 @@ const copy = {
     returned: "Returned",
     net: "Net / order",
     pending: "Pending",
+    pendingState: "Pending",
     review: "Review movements",
     ask: "Ask about this dispatch",
     send: "Ask",
@@ -85,8 +88,9 @@ const copy = {
     accounts: "Development accounts: viewer, operator, supervisor, admin. Password matches the username.",
     coverageIncomplete: "Coverage is incomplete. A final dispatch claim is blocked.",
     coverageComplete: "Coverage complete",
-    shortfall: "Provisional shortfall of bags:",
-    difference: "Difference of bags:",
+    shortfallPrefix: "Provisional shortfall of",
+    differencePrefix: "Difference of",
+    bagsWord: "bags",
     countMatches: "Count matches the order",
     pendingReasons: "Pending reasons",
     none: "none",
@@ -94,6 +98,30 @@ const copy = {
     expectedBags: "Expected bags",
     loadedWord: "loaded",
     returnedWord: "returned",
+    lastFrame: "Last frame",
+    noneFrame: "none",
+    coverageGaps: "Coverage gaps",
+    rtspChannel: "RTSP channel",
+    saveChannel: "Save and test channel",
+    defaultQuestion: "Open the loading report for dispatch D-104 and show how many bags are missing.",
+    bagCountQuestion: "How many bags are missing on",
+    motionQuestion: "Show the motion deductions for",
+    savedLoaded: "Saved configuration is loaded.",
+    openingPreview: "Opening preview…",
+    testingDetection: "Testing detection on this recording…",
+    testUnchanged: "Production totals were not changed.",
+    savedCounting: "Saved counting for",
+    reviewReason: "Reason for this review decision",
+    analyzing: "Analyzing recording…",
+    alreadyImported: "This recording was already imported as",
+    replayResult: "Replay",
+    previewNote: "Pause on a clear frame, draw the object, then set the counting gate.",
+    testNote: "Test counts stay isolated from production totals. Reference matching is not a site-validated model.",
+    noMatch: "No matching objects were found. Draw a box that covers the object, then test again.",
+    motionMissing: "This dispatch has no stored motion trace. Totals still come from confirmed ledger events.",
+    motionRule: "A detection is only an observation. A confirmed load or unload requires a stable zone crossing. Turnbacks and incomplete crossings do not change the official count. Returned bags are deducted from loaded bags to produce the net.",
+    brandSub: "Warehouse loading and unloading",
+    siteLabel: "Dindigul warehouse · Bay 01",
   },
   ta: {
     signIn: "உள்நுழைக",
@@ -103,6 +131,7 @@ const copy = {
     returned: "திரும்பியவை",
     net: "நிகர / ஆணை",
     pending: "நிலுவை",
+    pendingState: "நிலுவை",
     review: "இயக்கங்களை மதிப்பாய்வு செய்க",
     ask: "இந்த அனுப்பீட்டைப் பற்றி கேளுங்கள்",
     send: "கேள்",
@@ -154,8 +183,9 @@ const copy = {
     accounts: "மேம்பாட்டு கணக்குகள்: viewer, operator, supervisor, admin. கடவுச்சொல் பயனர் பெயருடன் பொருந்தும்.",
     coverageIncomplete: "கவரேஜ் முழுமையடையவில்லை. இறுதி அனுப்பீட்டு கூற்று தடுக்கப்பட்டுள்ளது.",
     coverageComplete: "கவரேஜ் முழுமையானது",
-    shortfall: "தற்காலிக குறைவு மூட்டைகள்:",
-    difference: "வேறுபாடு மூட்டைகள்:",
+    shortfallPrefix: "தற்காலிக குறைவு",
+    differencePrefix: "வேறுபாடு",
+    bagsWord: "மூட்டைகள்",
     countMatches: "எண்ணிக்கை ஆணையுடன் பொருந்துகிறது",
     pendingReasons: "நிலுவை காரணங்கள்",
     none: "இல்லை",
@@ -163,6 +193,30 @@ const copy = {
     expectedBags: "எதிர்பார்க்கும் மூட்டைகள்",
     loadedWord: "ஏற்றியவை",
     returnedWord: "திரும்பியவை",
+    lastFrame: "கடைசி சட்டகம்",
+    noneFrame: "இல்லை",
+    coverageGaps: "கவரேஜ் இடைவெளிகள்",
+    rtspChannel: "RTSP சேனல்",
+    saveChannel: "சேனலைச் சேமித்து சோதி",
+    defaultQuestion: "D-104 அனுப்பீட்டு அறிக்கையைத் திறந்து எத்தனை மூட்டைகள் குறைவு என்று காட்டு.",
+    bagCountQuestion: "இந்த அனுப்பீட்டில் எத்தனை மூட்டைகள் குறைவு",
+    motionQuestion: "இந்த அனுப்பீட்டின் இயக்கக் கழிவுகளைக் காட்டு",
+    savedLoaded: "சேமித்த அமைப்பு ஏற்றப்பட்டது.",
+    openingPreview: "முன்னோட்டம் திறக்கிறது…",
+    testingDetection: "இந்தப் பதிவில் கண்டறிதல் சோதிக்கப்படுகிறது…",
+    testUnchanged: "உற்பத்தி மொத்தங்கள் மாற்றப்படவில்லை.",
+    savedCounting: "எண்ணிக்கை சேமிக்கப்பட்டது",
+    reviewReason: "இந்த மதிப்பாய்வு முடிவுக்கான காரணம்",
+    analyzing: "பதிவு பகுப்பாய்வு செய்யப்படுகிறது…",
+    alreadyImported: "இந்தப் பதிவு ஏற்கனவே இறக்குமதி செய்யப்பட்டது",
+    replayResult: "மறுஇயக்கம்",
+    previewNote: "தெளிவான சட்டகத்தில் நிறுத்தி, பொருளை வரைந்து, பிறகு எண்ணிக்கை வாயிலை அமைக்கவும்.",
+    testNote: "சோதனை எண்ணிக்கை உற்பத்தி மொத்தங்களிலிருந்து தனிமைப்படுத்தப்பட்டுள்ளது. குறிப்பு பொருத்தம் தளத்தில் சரிபார்க்கப்பட்ட மாதிரி அல்ல.",
+    noMatch: "பொருந்தும் பொருள்கள் கிடைக்கவில்லை. பொருளை உள்ளடக்கிய பெட்டியை வரைந்து மீண்டும் சோதிக்கவும்.",
+    motionMissing: "இந்த அனுப்பீட்டில் சேமித்த இயக்கத் தடம் இல்லை. மொத்தங்கள் உறுதிசெய்யப்பட்ட பேரேட்டு நிகழ்வுகளிலிருந்தே வருகின்றன.",
+    motionRule: "கண்டறிதல் ஒரு கவனிப்பு மட்டுமே. உறுதிசெய்யப்பட்ட ஏற்றம் அல்லது இறக்கம் நிலையான மண்டலக் கடப்பைக் கோரும். திரும்புதல்களும் முழுமையடையாத கடப்புகளும் அதிகாரப்பூர்வ எண்ணிக்கையை மாற்றாது. திரும்பிய மூட்டைகள் ஏற்றியவற்றிலிருந்து கழிக்கப்பட்டு நிகர எண் கிடைக்கும்.",
+    brandSub: "கிடங்கு ஏற்றம் மற்றும் இறக்கம்",
+    siteLabel: "திண்டுக்கல் கிடங்கு · விரிகுடா 01",
   },
 };
 
@@ -175,7 +229,7 @@ async function api(path, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) {
     if (path !== "/v1/login") {
-      state.user = null;
+      resetSession();
       render();
     }
     throw new Error(data.detail || "Sign in required");
@@ -194,12 +248,55 @@ function canConfigure() {
   return state.user && ["operator", "supervisor", "admin"].includes(state.user.role);
 }
 
+function resetSession() {
+  state.user = null;
+  state.answer = null;
+  state.question = "";
+  state.summary = null;
+  state.events = [];
+  state.jobs = [];
+  state.health = null;
+  state.analytics = null;
+  state.jobId = "D-104";
+  state.setup = {
+    file: null,
+    fileName: "",
+    frame: null,
+    objectName: "sack",
+    aMax: 0.38,
+    bMin: 0.62,
+    reverse: false,
+    reference: null,
+    mode: "object",
+    draft: null,
+    result: null,
+    status: "",
+    statusKind: "",
+    saved: false,
+  };
+}
+
+function setupStatusText() {
+  const setup = state.setup;
+  if (setup.statusKind === "opening") return t("openingPreview");
+  if (setup.statusKind === "preview") return t("previewNote");
+  if (setup.statusKind === "testing") return t("testingDetection");
+  if (setup.statusKind === "noMatch") return t("noMatch");
+  if (setup.statusKind === "tested" && setup.result) {
+    return `${setup.result.loaded} ${t("loadedWord")}, ${setup.result.unloaded} ${t("returnedWord")}. ${t("testUnchanged")}`;
+  }
+  if (setup.statusKind === "saved") return `${t("savedCounting")} ${setup.objectName} · CAM-03.`;
+  if (setup.statusKind === "error") return setup.status;
+  if (setup.saved) return t("savedLoaded");
+  return "";
+}
+
 async function boot() {
   try {
     state.user = await api("/v1/me");
     await loadJob(state.jobId);
   } catch {
-    state.user = null;
+    resetSession();
   }
   render();
 }
@@ -229,7 +326,7 @@ function render() {
     root.innerHTML = `
       <main class="login">
         <form class="login-card stack" id="login-form">
-          <div class="brand"><strong>AMIUGO AI</strong><span>Warehouse loading and unloading</span></div>
+          <div class="brand"><strong>AMIUGO AI</strong><span>${t("brandSub")}</span></div>
           <h1>${t("signIn")}</h1>
           <p>${t("loginHint")}</p>
           <label>${t("username")}<input name="username" value="supervisor" autocomplete="username" /></label>
@@ -248,9 +345,9 @@ function render() {
     s.coverage !== "complete"
       ? t("coverageIncomplete")
       : s.pending
-        ? `${t("coverageComplete")} · ${t("shortfall")} ${s.variance}`
+        ? `${t("coverageComplete")} · ${t("shortfallPrefix")} ${s.variance} ${t("bagsWord")}`
         : s.variance
-          ? `${t("difference")} ${s.variance}`
+          ? `${t("differencePrefix")} ${s.variance} ${t("bagsWord")}`
           : `${t("coverageComplete")} · ${t("countMatches")}`;
 
   root.innerHTML = `
@@ -258,7 +355,7 @@ function render() {
       <header class="topbar">
         <div class="brand">
           <strong>AMIUGO AI</strong>
-          <span>Dindigul warehouse · Bay 01 · ${state.user.username} · ${state.user.role}</span>
+          <span>${t("siteLabel")} · ${state.user.username} · ${state.user.role}</span>
         </div>
         <div class="top-actions">
           <button class="secondary" id="lang-btn">${state.language === "en" ? "தமிழ்" : "English"}</button>
@@ -311,10 +408,10 @@ function render() {
                       .map(
                         (event) => `
                     <article class="event">
-                      <span class="tag pending">${event.effective_state}</span>
+                      <span class="tag pending">${t("pending")}</span>
                       <div>
                         <strong>${event.event_id}</strong>
-                        <div class="muted">${event.reason || event.effective_direction} · ${event.occurred_utc}</div>
+                        <div class="muted">${reasonLabel(event.reason) || event.effective_direction} · ${event.occurred_utc}</div>
                       </div>
                       ${
                         state.user.role === "supervisor" || state.user.role === "admin"
@@ -335,23 +432,23 @@ function render() {
         <aside class="stack">
           <section class="panel">
             <h2>${t("cameraHealth")}</h2>
-            <p><strong>${state.health.camera_id}</strong> · ${state.health.health}</p>
+            <p><strong>${state.health.camera_id}</strong> · ${healthLabel(state.health.health)}</p>
             <p class="note">${
               state.health.source_configured
-                ? `Last frame ${state.health.last_frame_utc || "none"}`
+                ? `${t("lastFrame")} ${state.health.last_frame_utc || t("noneFrame")}`
                 : t("noChannel")
             }</p>
             <p class="note">${t("liveCountingOff")}</p>
             ${
               state.health.missing_intervals.length
-                ? `<p class="note">Coverage gaps: ${state.health.missing_intervals.length}</p>`
+                ? `<p class="note">${t("coverageGaps")}: ${state.health.missing_intervals.length}</p>`
                 : ""
             }
             ${
               state.user.role === "admin"
                 ? `<form id="source-form" class="stack">
-                    <label>RTSP channel<input name="stream_url" placeholder="rtsp://recorder.local/channel" required /></label>
-                    <button type="submit">Save and test channel</button>
+                    <label>${t("rtspChannel")}<input name="stream_url" placeholder="rtsp://recorder.local/channel" required /></label>
+                    <button type="submit">${t("saveChannel")}</button>
                   </form>
                   <p class="note" id="source-status"></p>`
                 : ""
@@ -372,7 +469,7 @@ function render() {
           }
           <section class="panel assistant">
             <h2>${t("ask")}</h2>
-            <textarea id="question">Open the loading report for dispatch D-104 and show how many bags are missing.</textarea>
+            <textarea id="question">${state.question || t("defaultQuestion")}</textarea>
             <div class="row" style="margin-top:10px">
               <button id="ask-btn">${t("send")}</button>
               <button class="secondary" id="ask-count">${t("bagCount")}</button>
@@ -401,16 +498,18 @@ function render() {
 
   document.getElementById("lang-btn").onclick = () => {
     state.language = state.language === "en" ? "ta" : "en";
+    state.answer = null;
+    state.question = "";
     render();
   };
   document.getElementById("logout-btn").onclick = async () => {
     await api("/v1/logout", { method: "POST" });
-    state.user = null;
+    resetSession();
     render();
   };
   document.getElementById("ask-btn").onclick = onAsk;
-  document.getElementById("ask-count").onclick = () => askPreset(`How many bags are missing on ${state.jobId}?`);
-  document.getElementById("ask-motion").onclick = () => askPreset(`Show the motion deductions for ${state.jobId}`);
+  document.getElementById("ask-count").onclick = () => askPreset(`${t("bagCountQuestion")} ${state.jobId}?`);
+  document.getElementById("ask-motion").onclick = () => askPreset(`${t("motionQuestion")} ${state.jobId}`);
   const importForm = document.getElementById("import-form");
   if (importForm) importForm.onsubmit = onImport;
   document.querySelectorAll("[data-job]").forEach((button) => {
@@ -491,8 +590,8 @@ function setupPanel() {
         <div class="metric"><b>${setup.result.pending}</b><span>${t("pending")}</span></div>
         <div class="metric"><b>${setup.result.turnbacks}</b><span>${t("turnbacks")}</span></div>
       </div>
-      <p class="note">${setup.result.note}</p>
-      ${setup.result.warning ? `<p class="note">${setup.result.warning}</p>` : ""}`
+      <p class="note">${t("testNote")}</p>
+      ${setup.result.warning ? `<p class="note">${t("noMatch")}</p>` : ""}`
     : "";
   return `
     <div class="panel" style="margin-top:18px" id="setup-panel">
@@ -525,7 +624,7 @@ function setupPanel() {
             </div>`
           : ""
       }
-      <p class="note" id="setup-status">${setup.status || (setup.saved ? "Saved configuration is loaded." : "")}</p>
+      <p class="note" id="setup-status">${setupStatusText()}</p>
       ${result}
     </div>`;
 }
@@ -667,7 +766,7 @@ async function onSetupPreview(event) {
   if (!file) return;
   state.setup.file = file;
   state.setup.fileName = file.name;
-  state.setup.status = "Opening preview…";
+  state.setup.statusKind = "opening";
   state.setup.result = null;
   render();
   const body = new FormData();
@@ -675,8 +774,9 @@ async function onSetupPreview(event) {
   try {
     const preview = await api("/v1/setup/preview", { method: "POST", body });
     state.setup.frame = preview.frame;
-    state.setup.status = preview.note;
+    state.setup.statusKind = "preview";
   } catch (error) {
+    state.setup.statusKind = "error";
     state.setup.status = error.message;
   }
   render();
@@ -695,13 +795,13 @@ function setupFormData() {
 
 async function onSetupTest() {
   if (!state.setup.file) return;
-  state.setup.status = "Testing detection on this recording…";
+  state.setup.statusKind = "testing";
   render();
   try {
     state.setup.result = await api("/v1/setup/test", { method: "POST", body: setupFormData() });
-    state.setup.status = state.setup.result.warning
-      || `${state.setup.result.loaded} loaded, ${state.setup.result.unloaded} returned. Production totals were not changed.`;
+    state.setup.statusKind = state.setup.result.warning ? "noMatch" : "tested";
   } catch (error) {
+    state.setup.statusKind = "error";
     state.setup.status = error.message;
   }
   render();
@@ -720,8 +820,10 @@ async function onSetupSave() {
       }),
     });
     state.setup.saved = true;
-    state.setup.status = `Saved ${saved.object_name} counting for ${saved.camera_id}.`;
+    state.setup.objectName = saved.object_name;
+    state.setup.statusKind = "saved";
   } catch (error) {
+    state.setup.statusKind = "error";
     state.setup.status = error.message;
   }
   render();
@@ -735,6 +837,8 @@ async function onLogin(event) {
       method: "POST",
       body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
     });
+    state.answer = null;
+    state.question = "";
     await loadJob("D-104");
     render();
   } catch (error) {
@@ -742,12 +846,36 @@ async function onLogin(event) {
   }
 }
 
+function healthLabel(health) {
+  const labels = {
+    en: { not_connected: "not connected", healthy: "healthy", offline: "offline" },
+    ta: { not_connected: "இணைக்கப்படவில்லை", healthy: "நலமாக உள்ளது", offline: "இணைப்பு இல்லை" },
+  };
+  return labels[state.language][health] || health;
+}
+
+function reasonLabel(reason) {
+  const labels = {
+    en: {
+      merged_bags: "merged bags",
+      tracking_gap: "tracking gap",
+      unclear_crossing: "unclear crossing",
+    },
+    ta: {
+      merged_bags: "இணைந்த மூட்டைகள்",
+      tracking_gap: "கண்காணிப்பு இடைவெளி",
+      unclear_crossing: "தெளிவற்ற கடப்பு",
+    },
+  };
+  return labels[state.language][reason] || reason;
+}
+
 function analyticsPanel(analytics) {
   if (!analytics) return "";
   const deductions = analytics.deductions;
   const motion = analytics.motion;
   const reasons = analytics.pending_reasons.length
-    ? analytics.pending_reasons.map((item) => `${item.reason} ${item.count}`).join(" · ")
+    ? analytics.pending_reasons.map((item) => `${reasonLabel(item.reason)} ${item.count}`).join(" · ")
     : t("none");
   const timeline = analytics.timeline
     .map(
@@ -764,8 +892,8 @@ function analyticsPanel(analytics) {
       <div class="metric"><b>${motion.observation_count ?? "—"}</b><span>${t("observations")}</span></div>
     </div>
     <p class="note">${t("pendingReasons")}: ${reasons}</p>
-    <p class="note">${motion.available ? `${motion.track_count} ${t("tracks").toLowerCase()} · ${motion.detector}` : motion.note}</p>
-    <p class="note">${analytics.rule}</p>
+    <p class="note">${motion.available ? `${motion.track_count} ${t("tracks").toLowerCase()} · ${motion.detector}` : t("motionMissing")}</p>
+    <p class="note">${t("motionRule")}</p>
     ${timeline ? `<h2>${t("timeline")}</h2><div class="timeline">${timeline}</div>` : ""}
   `;
 }
@@ -777,6 +905,7 @@ function askPreset(question) {
 
 async function onAsk() {
   const question = document.getElementById("question").value;
+  state.question = question;
   const result = await api("/v1/agent/ask", {
     method: "POST",
     body: JSON.stringify({ question, language: state.language, job_id: state.jobId }),
@@ -786,7 +915,7 @@ async function onAsk() {
 }
 
 async function onReview(eventId, decision) {
-  const reason = window.prompt("Reason for this review decision");
+  const reason = window.prompt(t("reviewReason"));
   if (!reason) return;
   state.summary = await api("/v1/reviews", {
     method: "POST",
@@ -806,15 +935,15 @@ async function onReview(eventId, decision) {
 async function onImport(event) {
   event.preventDefault();
   const status = document.getElementById("import-status");
-  status.textContent = "Analyzing recording…";
+  status.textContent = t("analyzing");
   try {
     const result = await api("/v1/recordings/import", {
       method: "POST",
       body: new FormData(event.target),
     });
     status.textContent = result.duplicate
-      ? `This recording was already imported as ${result.job_id}.`
-      : `Replay ${result.job_id}: ${result.summary.loaded} loaded, ${result.summary.unloaded} returned, ${result.summary.net} net.`;
+      ? `${t("alreadyImported")} ${result.job_id}.`
+      : `${t("replayResult")} ${result.job_id}: ${result.summary.loaded} ${t("loadedWord")}, ${result.summary.unloaded} ${t("returnedWord")}, ${result.summary.net} net.`;
     await loadJob(result.job_id);
     render();
   } catch (error) {
