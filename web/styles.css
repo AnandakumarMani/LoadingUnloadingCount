@@ -139,6 +139,18 @@ input, select, textarea {
 .note { font-size: 0.88rem; color: var(--muted); }
 .job-switch { margin-top: 12px; }
 .job-switch button.active { border-color: var(--saffron); color: var(--saffron); }
+.analytics-metrics { margin-bottom: 12px; }
+.timeline { display: grid; gap: 6px; }
+.timeline-row {
+  display: grid;
+  grid-template-columns: 52px 36px 70px 36px 1fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: #121914;
+  font-variant-numeric: tabular-nums;
+}
 
 @media (max-width: 960px) {
   .layout, .metrics { grid-template-columns: 1fr; }

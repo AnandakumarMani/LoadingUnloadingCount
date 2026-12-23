@@ -142,6 +142,14 @@ def init_db() -> None:
                 result TEXT NOT NULL,
                 request_id TEXT
             );
+            CREATE TABLE IF NOT EXISTS motion_reports (
+                job_id TEXT PRIMARY KEY,
+                observation_count INTEGER NOT NULL,
+                track_count INTEGER NOT NULL,
+                turnbacks INTEGER NOT NULL DEFAULT 0,
+                detector TEXT NOT NULL,
+                note TEXT
+            );
             """
         )
 

@@ -13,7 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from amiugo.agent import answer_camera_health, answer_question, extract_job_id
+from amiugo.agent import answer_analytics, answer_camera_health, answer_question, extract_job_id, wants_analytics
+from amiugo.analytics import build_analytics
 from amiugo.auth import authenticate, create_session, require_role, user_from_token
 from amiugo import db
 from amiugo.camera import get_camera, refresh_health, save_source
@@ -117,6 +118,22 @@ def dispatch_summary(job_id: str, user: dict[str, Any], revision: int | None = N
     summary["job_status"] = job["status"]
     summary["isolated"] = bool(job["isolated"])
     return summary
+
+
+def motion_report(job_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        return row_dict(conn.execute("SELECT * FROM motion_reports WHERE job_id = ?", (job_id,)).fetchone())
+
+
+def dispatch_analytics(job_id: str, user: dict[str, Any]) -> dict[str, Any]:
+    job = load_job(job_id, user)
+    analytics = build_analytics(job, job_events(job_id), coverage_complete(job_id), motion_report(job_id))
+    analytics["summary"]["as_of"] = now_utc()
+    analytics["summary"]["opened_utc"] = job["opened_utc"]
+    analytics["summary"]["closed_utc"] = job["closed_utc"]
+    analytics["summary"]["job_status"] = job["status"]
+    analytics["summary"]["isolated"] = bool(job["isolated"])
+    return analytics
 
 
 @app.on_event("startup")
@@ -253,6 +270,14 @@ def close_dispatch(job_id: str, request: Request) -> dict[str, Any]:
 def get_dispatch(job_id: str, request: Request, revision: int | None = None) -> dict[str, Any]:
     user = current_user(request)
     return dispatch_summary(job_id, user, revision)
+
+
+@app.get("/v1/dispatches/{job_id}/analytics")
+def get_analytics(job_id: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    analytics = dispatch_analytics(job_id, user)
+    audit(user["user_id"], "analytics.read", job_id, "ok")
+    return analytics
 
 
 @app.get("/v1/cameras/{camera_id}/health")
@@ -455,11 +480,15 @@ def ask_agent(body: AskBody, request: Request) -> dict[str, Any]:
         return answer_question(body.question, body.language, None, True)
     try:
         summary = dispatch_summary(job_id, user)
+        analytics = dispatch_analytics(job_id, user)
     except HTTPException as exc:
         if exc.status_code == 403:
             return answer_question(body.question, body.language, None, False)
         raise
-    result = answer_question(body.question, body.language, summary, True)
+    if wants_analytics(body.question):
+        result = answer_analytics(body.language, analytics, True)
+    else:
+        result = answer_question(body.question, body.language, summary, True)
     view = create_view(ViewBody(job_id=job_id, revision=summary["revision"]), request)
     result["open_report"] = view
     return result
@@ -526,6 +555,20 @@ async def import_recording(
             """,
             (f"cov-{digest[:8]}", job_id, start_time, start_time),
         )
+        conn.execute(
+            """
+            INSERT INTO motion_reports (
+                job_id, observation_count, track_count, turnbacks, detector, note
+            ) VALUES (?, ?, ?, ?, 'fixture-blob', ?)
+            """,
+            (
+                job_id,
+                analysis["observation_count"],
+                analysis["track_count"],
+                analysis["turnbacks"],
+                "Replay is isolated from live dispatch totals. The fixture detector is not a site-validated bag model.",
+            ),
+        )
         for index, event in enumerate(analysis["events"], start=1):
             conn.execute(
                 """
@@ -559,6 +602,7 @@ async def import_recording(
         "detector": "fixture-blob",
         "note": "Replay is isolated from live dispatch totals. The fixture detector is not a site-validated bag model.",
         "summary": dispatch_summary(job_id, user),
+        "analytics": dispatch_analytics(job_id, user),
         "dispatch_ref": dispatch_ref,
     }
 

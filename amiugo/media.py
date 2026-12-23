@@ -8,7 +8,7 @@ from typing import Any
 
 from PIL import Image
 
-from amiugo.crossing import run_observations
+from amiugo.crossing import CrossingEngine, run_observations
 from amiugo.detect import observations_from_frames
 from amiugo import db
 
@@ -83,11 +83,14 @@ def analyze_fixture_clip(path: Path) -> dict[str, Any]:
     probe = probe_media(path)
     frames = extract_frames(path)
     observations = observations_from_frames(frames)
-    events = run_observations(observations)
+    engine = CrossingEngine()
+    events = run_observations(observations, engine)
     return {
         "probe": probe,
         "source_hash": sha256_file(path),
         "observation_count": len(observations),
+        "track_count": len({obs.track_id for obs in observations}),
+        "turnbacks": engine.turnbacks,
         "events": [
             {
                 "track_id": event.track_id,

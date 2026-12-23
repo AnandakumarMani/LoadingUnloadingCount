@@ -58,6 +58,7 @@ class CrossingEngine:
     max_gap_s: float = MAX_GAP_S
     tracks: dict[str, _Track] = field(default_factory=dict)
     events: list[CrossingEvent] = field(default_factory=list)
+    turnbacks: int = 0
 
     def observe(self, obs: Observation) -> list[CrossingEvent]:
         track = self.tracks.setdefault(obs.track_id, _Track())
@@ -130,6 +131,7 @@ class CrossingEngine:
             produced.append(self._pending(track, obs.t, "transit_timeout"))
             return produced
         if obs.zone == track.origin:
+            self.turnbacks += 1
             track.phase = "armed_a" if track.origin == "A" else "armed_b"
             track.dest = None
             track.transit_start = None

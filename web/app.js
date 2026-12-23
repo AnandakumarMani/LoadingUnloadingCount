@@ -7,6 +7,7 @@ const state = {
   jobs: [],
   health: null,
   answer: null,
+  analytics: null,
 };
 
 const copy = {
@@ -26,6 +27,13 @@ const copy = {
     exportCsv: "Export CSV",
     logout: "Sign out",
     illustrative: "Illustrative handbook example. Not a live camera count.",
+    analytics: "Motion analytics",
+    returnedDeducted: "Returned, deducted",
+    heldOut: "Held out of the count",
+    turnbacks: "Turnbacks not counted",
+    observations: "Observations",
+    tracks: "Tracks",
+    timeline: "Confirmed crossings",
   },
   ta: {
     signIn: "உள்நுழைக",
@@ -43,6 +51,13 @@ const copy = {
     exportCsv: "CSV ஏற்றுமதி",
     logout: "வெளியேறு",
     illustrative: "கையேட்டின் விளக்க எடுத்துக்காட்டு. நேரடி கேமரா எண்ணிக்கை அல்ல.",
+    analytics: "இயக்கப் பகுப்பாய்வு",
+    returnedDeducted: "திரும்பியவை, கழிக்கப்பட்டவை",
+    heldOut: "எண்ணிக்கையில் சேர்க்கப்படவில்லை",
+    turnbacks: "எண்ணப்படாத திரும்புதல்கள்",
+    observations: "கவனிப்புகள்",
+    tracks: "தடங்கள்",
+    timeline: "உறுதிசெய்யப்பட்ட கடப்புகள்",
   },
 };
 
@@ -85,6 +100,7 @@ async function loadJob(jobId) {
   state.events = events.items;
   state.jobs = (await api("/v1/dispatches")).items;
   state.health = await api("/v1/cameras/CAM-03/health");
+  state.analytics = await api(`/v1/dispatches/${jobId}/analytics`);
 }
 
 function render() {
@@ -163,6 +179,9 @@ function render() {
             </div>
           </div>
           <div class="panel" style="margin-top:18px">
+            ${analyticsPanel(state.analytics)}
+          </div>
+          <div class="panel" style="margin-top:18px">
             <h2>${t("review")}</h2>
             <div class="event-list" id="event-list">
               ${
@@ -234,6 +253,8 @@ function render() {
             <textarea id="question">Open the loading report for dispatch D-104 and show how many bags are missing.</textarea>
             <div class="row" style="margin-top:10px">
               <button id="ask-btn">${t("send")}</button>
+              <button class="secondary" id="ask-count">Bag count</button>
+              <button class="secondary" id="ask-motion">Motion deductions</button>
             </div>
             <div class="answer" id="answer">${state.answer || "The assistant is read-only. It uses the same totals as this dashboard."}</div>
           </section>
@@ -262,6 +283,8 @@ function render() {
     render();
   };
   document.getElementById("ask-btn").onclick = onAsk;
+  document.getElementById("ask-count").onclick = () => askPreset(`How many bags are missing on ${state.jobId}?`);
+  document.getElementById("ask-motion").onclick = () => askPreset(`Show the motion deductions for ${state.jobId}`);
   document.getElementById("import-form").onsubmit = onImport;
   document.querySelectorAll("[data-job]").forEach((button) => {
     button.onclick = async () => {
@@ -344,6 +367,39 @@ async function onLogin(event) {
   } catch (error) {
     document.getElementById("login-error").textContent = error.message;
   }
+}
+
+function analyticsPanel(analytics) {
+  if (!analytics) return "";
+  const deductions = analytics.deductions;
+  const motion = analytics.motion;
+  const reasons = analytics.pending_reasons.length
+    ? analytics.pending_reasons.map((item) => `${item.reason} ${item.count}`).join(" · ")
+    : "none";
+  const timeline = analytics.timeline
+    .map(
+      (bucket) =>
+        `<div class="timeline-row"><span>+${Math.round(bucket.offset_s / 60)}m</span><b>${bucket.loaded}</b><span>loaded</span><b>${bucket.returned}</b><span>returned</span></div>`,
+    )
+    .join("");
+  return `
+    <h2>${t("analytics")}</h2>
+    <div class="metrics analytics-metrics">
+      <div class="metric"><b>${deductions.returned_deducted}</b><span>${t("returnedDeducted")}</span></div>
+      <div class="metric"><b>${deductions.pending_held_out}</b><span>${t("heldOut")}</span></div>
+      <div class="metric"><b>${motion.turnbacks ?? "—"}</b><span>${t("turnbacks")}</span></div>
+      <div class="metric"><b>${motion.observation_count ?? "—"}</b><span>${t("observations")}</span></div>
+    </div>
+    <p class="note">Pending reasons: ${reasons}</p>
+    <p class="note">${motion.available ? `${motion.track_count} ${t("tracks").toLowerCase()} · ${motion.detector}` : motion.note}</p>
+    <p class="note">${analytics.rule}</p>
+    ${timeline ? `<h2>${t("timeline")}</h2><div class="timeline">${timeline}</div>` : ""}
+  `;
+}
+
+function askPreset(question) {
+  document.getElementById("question").value = question;
+  return onAsk();
 }
 
 async function onAsk() {

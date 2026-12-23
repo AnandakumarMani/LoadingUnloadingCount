@@ -42,13 +42,15 @@ def test_return_after_arrival_counts_unload():
 
 
 def test_turnback_before_arrival_counts_zero():
+    engine = CrossingEngine()
     observations = (
         hold("bag-3", 0.0, 0.2)
         + walk("bag-3", [(0.5, 0.5), (0.6, 0.2)])
         + hold("bag-3", 0.7, 0.2)
     )
-    events = run_observations(observations)
+    events = run_observations(observations, engine)
     assert events == []
+    assert engine.turnbacks == 1
 
 
 def test_stationary_bag_in_truck_does_not_recount():
