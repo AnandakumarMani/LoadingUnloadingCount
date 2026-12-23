@@ -9,7 +9,7 @@ from typing import Any
 from PIL import Image
 
 from amiugo.crossing import CrossingEngine, run_observations
-from amiugo.detect import observations_from_frames
+from amiugo.detect import detect_fixture_blobs, observations_from_frames
 from amiugo import db
 
 
@@ -79,11 +79,46 @@ def extract_frames(path: Path, fps: float = 10.0) -> list[tuple[float, Image.Ima
     return frames
 
 
-def analyze_fixture_clip(path: Path) -> dict[str, Any]:
+def preview_frame(path: Path, at_s: float = 0.4) -> Image.Image:
+    frame_path = db.UPLOAD_DIR / f"preview-{path.stem}.jpg"
+    try:
+        subprocess.check_call(
+            [
+                "ffmpeg",
+                "-y",
+                "-ss",
+                f"{max(0.0, at_s):.3f}",
+                "-i",
+                str(path),
+                "-frames:v",
+                "1",
+                str(frame_path),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        raise MediaError("A preview frame could not be decoded from the recording.") from exc
+    if not frame_path.exists():
+        raise MediaError("A preview frame could not be decoded from the recording.")
+    return Image.open(frame_path).convert("RGB")
+
+
+def analyze_fixture_clip(
+    path: Path,
+    detector=None,
+    a_max: float = 0.38,
+    b_min: float = 0.62,
+) -> dict[str, Any]:
     probe = probe_media(path)
     frames = extract_frames(path)
-    observations = observations_from_frames(frames)
-    engine = CrossingEngine()
+    observations = observations_from_frames(
+        frames,
+        detector=detector or detect_fixture_blobs,
+        a_max=a_max,
+        b_min=b_min,
+    )
+    engine = CrossingEngine(a_max=a_max, b_min=b_min)
     events = run_observations(observations, engine)
     return {
         "probe": probe,

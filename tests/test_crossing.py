@@ -63,6 +63,34 @@ def test_stationary_bag_in_truck_does_not_recount():
     assert len(events) == 1
 
 
+def test_fast_jump_across_gate_counts_without_gate_sample():
+    observations = hold("bag-fast", 0.0, 0.2) + walk("bag-fast", [(0.5, 0.8)]) + hold("bag-fast", 0.6, 0.8)
+    events = [e for e in run_observations(observations) if e.state == "confirmed"]
+    assert len(events) == 1
+    assert events[0].direction == "load"
+
+
+def test_slow_transit_is_not_timed_out():
+    observations = hold("bag-slow", 0.0, 0.2)
+    t = 0.5
+    x = 0.22
+    while x < 0.78:
+        observations += walk("bag-slow", [(round(t, 2), round(x, 3))])
+        t += 0.4
+        x += 0.02
+    observations += hold("bag-slow", t, 0.82, duration=0.5)
+    events = [e for e in run_observations(observations) if e.state == "confirmed"]
+    assert observations[-1].t > 8
+    assert len(events) == 1
+    assert events[0].direction == "load"
+
+
+def test_standing_on_gate_does_not_confirm():
+    observations = hold("bag-stand", 0.0, 0.2) + walk("bag-stand", [(0.5, 0.5)]) + hold("bag-stand", 0.6, 0.5, duration=2.0)
+    events = run_observations(observations)
+    assert not [e for e in events if e.state == "confirmed"]
+
+
 def test_tracking_gap_goes_to_pending():
     engine = CrossingEngine()
     observations = hold("bag-5", 0.0, 0.2) + walk("bag-5", [(0.5, 0.5)])
