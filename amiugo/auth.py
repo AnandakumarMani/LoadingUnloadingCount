@@ -42,7 +42,7 @@ def user_from_token(token: str | None) -> dict[str, Any] | None:
             """
             SELECT u.* FROM sessions s
             JOIN users u ON u.user_id = s.user_id
-            WHERE s.token = ? AND s.expires_utc > ?
+            WHERE s.token = ? AND s.expires_utc > ? AND COALESCE(u.active, 1) = 1
             """,
             (token, datetime.now(timezone.utc).isoformat()),
         ).fetchone()
@@ -55,8 +55,15 @@ def authenticate(username: str, password: str) -> dict[str, Any] | None:
     user = row_dict(row)
     if not user or not verify_password(password, user["password_hash"]):
         return None
+    if not user.get("active", 1):
+        return None
     return user
 
 
 def require_role(user: dict[str, Any], minimum: str) -> bool:
     return ROLE_RANK.get(user["role"], 0) >= ROLE_RANK[minimum]
+
+
+def revoke_sessions(user_id: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))

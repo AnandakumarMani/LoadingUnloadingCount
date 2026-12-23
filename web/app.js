@@ -15,6 +15,9 @@ const state = {
   nextCursor: null,
   eventsTotal: 0,
   staleReport: false,
+  zones: null,
+  users: [],
+  snapshot: null,
 };
 
 const copy = {
@@ -109,6 +112,12 @@ async function loadJob(jobId) {
   } else {
     state.audit = [];
   }
+  state.zones = await api("/v1/cameras/CAM-03/zones");
+  if (state.user.role === "admin") {
+    state.users = (await api("/v1/users")).items;
+  } else {
+    state.users = [];
+  }
 }
 
 function render() {
@@ -173,7 +182,13 @@ function render() {
                 : ""
             }
             <div class="banner">${shortfall}</div>
-            <p class="note">Job status: ${s.job_status}${s.closed_utc ? ` · close decision ${s.close_decision}` : ""}${s.signed_off ? " · signed off" : ""}</p>
+            <p class="note">Job status: ${s.job_status}${s.closed_utc ? ` · close decision ${s.close_decision}` : ""}${s.signed_off ? " · signed off" : ""} · zone ${s.zone_version || "Z-1"}</p>
+            ${
+              s.manual_tally
+                ? `<p class="note">Manual tally ${s.manual_tally.loaded} loaded, ${s.manual_tally.unloaded} returned, ${s.manual_tally.net} net. This is not camera-confirmed.</p>`
+                : ""
+            }
+            ${state.snapshot ? `<p class="note">Snapshot ${state.snapshot.snapshot_id} · revision ${state.snapshot.revision} · net ${state.snapshot.net}${state.snapshot.stale ? " · stale" : ""}</p>` : ""}
             ${
               s.documented_variance != null
                 ? `<p class="note">Documented variance ${s.documented_variance}: ${s.variance_reason}. Physical counts were not changed.</p>`
@@ -198,7 +213,27 @@ function render() {
                   ? `<button id="signoff-btn">Sign off</button>`
                   : ""
               }
+              ${
+                ["supervisor", "admin"].includes(state.user.role)
+                  ? `<button class="secondary" id="snapshot-btn">Save report snapshot</button>`
+                  : ""
+              }
+              ${
+                s.isolated && s.run_id && !s.promoted && ["supervisor", "admin"].includes(state.user.role)
+                  ? `<button id="promote-btn">Promote reviewed replay</button>`
+                  : ""
+              }
             </div>
+            ${
+              ["supervisor", "admin"].includes(state.user.role)
+                ? `<form id="tally-form" class="row" style="margin-top:12px">
+                    <label>Manual loaded<input name="loaded" type="number" min="0" required /></label>
+                    <label>Manual returned<input name="unloaded" type="number" min="0" required /></label>
+                    <label>Tally reason<input name="reason" required /></label>
+                    <button type="submit">Record manual tally</button>
+                  </form>`
+                : ""
+            }
             <div class="row job-switch">
               ${state.jobs
                 .map(
@@ -334,10 +369,13 @@ function render() {
           <section class="panel">
             <h2>Camera health</h2>
             <p><strong>${state.health.camera_id}</strong> · ${state.health.health}</p>
+            <p class="note">Zone ${state.health.zone_version || "Z-1"}${state.health.zones ? ` · A < ${state.health.zones.a_max} · B > ${state.health.zones.b_min}` : ""}</p>
             <p class="note">${
-              state.health.source_configured
-                ? `Last frame ${state.health.last_frame_utc || "none"}`
-                : "No recorder channel is configured. Live counting stays off until an admin connects RTSP."
+              state.health.processing_stopped
+                ? `Processing stopped: ${state.health.stop_reason}`
+                : state.health.source_configured
+                  ? `Last frame ${state.health.last_frame_utc || "none"}`
+                  : "No recorder channel is configured. Live counting stays off until an admin connects RTSP."
             }</p>
             ${
               state.health.missing_intervals.length
@@ -350,10 +388,37 @@ function render() {
                     <label>RTSP channel<input name="stream_url" placeholder="rtsp://recorder.local/channel" required /></label>
                     <button type="submit">Save and test channel</button>
                   </form>
-                  <p class="note" id="source-status"></p>`
+                  <p class="note" id="source-status"></p>
+                    <form id="stop-form" class="stack">
+                      <label>Stop reason<input name="reason" required /></label>
+                      <button type="submit">Stop processing</button>
+                    </form>
+                    <button class="secondary" id="resume-btn">Resume processing</button>
+                    <form id="zone-form" class="stack">
+                      <label>Warehouse A max<input name="a_max" type="number" step="0.01" value="${state.health.zones?.a_max ?? 0.38}" required /></label>
+                      <label>Truck B min<input name="b_min" type="number" step="0.01" value="${state.health.zones?.b_min ?? 0.62}" required /></label>
+                      <label>Zone change reason<input name="reason" required /></label>
+                      <button type="submit">Save zone version</button>
+                    </form>
+                    <p class="note" id="admin-status"></p>`
                 : ""
             }
           </section>
+          ${
+            state.user.role === "admin"
+              ? `<section class="panel">
+                  <h2>Site users</h2>
+                  ${state.users
+                    .map(
+                      (item) =>
+                        `<p class="note">${item.username} · ${item.role} · evidence ${item.evidence_grant ? "granted" : "denied"} · ${item.active ? "active" : "revoked"}
+                          <button class="secondary" data-revoke="${item.username}">Revoke sessions</button>
+                        </p>`
+                    )
+                    .join("")}
+                </section>`
+              : ""
+          }
           ${
             ["operator", "supervisor", "admin"].includes(state.user.role)
               ? `<section class="panel">
@@ -385,6 +450,8 @@ function render() {
               <label>Time zone<input name="time_zone" value="Asia/Kolkata" required /></label>
               <label>Manual loads<input name="manual_loaded" type="number" min="0" placeholder="Optional" /></label>
               <label>Manual unloads<input name="manual_unloaded" type="number" min="0" placeholder="Optional" /></label>
+              <label>Gap ID<input name="gap_id" placeholder="Optional coverage gap" /></label>
+              <label><input type="checkbox" name="reanalyze" value="true" /> Reanalyze as isolated comparison</label>
               <button type="submit">Analyze isolated replay</button>
             </form>
             <p class="note" id="import-status"></p>
@@ -507,6 +574,101 @@ function render() {
       }
     };
   }
+  const snapshotBtn = document.getElementById("snapshot-btn");
+  if (snapshotBtn) {
+    snapshotBtn.onclick = async () => {
+      state.snapshot = await api(`/v1/dispatches/${state.jobId}/snapshots`, { method: "POST" });
+      render();
+    };
+  }
+  const promoteBtn = document.getElementById("promote-btn");
+  if (promoteBtn) {
+    promoteBtn.onclick = async () => {
+      const reason = window.prompt("Reason for promoting this reviewed replay");
+      if (!reason) return;
+      const expected = state.summary.gap_id
+        ? Number(window.prompt("Expected live dispatch revision"))
+        : state.summary.revision;
+      state.summary = await api(`/v1/runs/${state.summary.run_id}/promote`, {
+        method: "POST",
+        body: JSON.stringify({ expected_revision: expected, reason }),
+      });
+      await loadJob(state.summary.job_id);
+      render();
+    };
+  }
+  const tallyForm = document.getElementById("tally-form");
+  if (tallyForm) {
+    tallyForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const form = new FormData(tallyForm);
+      await api(`/v1/dispatches/${state.jobId}/manual-tally`, {
+        method: "POST",
+        body: JSON.stringify({
+          loaded: Number(form.get("loaded")),
+          unloaded: Number(form.get("unloaded")),
+          reason: form.get("reason"),
+        }),
+      });
+      await loadJob(state.jobId);
+      render();
+    };
+  }
+  const stopForm = document.getElementById("stop-form");
+  if (stopForm) {
+    stopForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const form = new FormData(stopForm);
+      const status = document.getElementById("admin-status");
+      try {
+        state.health = await api("/v1/cameras/CAM-03/stop", {
+          method: "POST",
+          body: JSON.stringify({ reason: form.get("reason") }),
+        });
+        await loadJob(state.jobId);
+        render();
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+  }
+  const resumeBtn = document.getElementById("resume-btn");
+  if (resumeBtn) {
+    resumeBtn.onclick = async () => {
+      state.health = await api("/v1/cameras/CAM-03/resume", { method: "POST" });
+      await loadJob(state.jobId);
+      render();
+    };
+  }
+  const zoneForm = document.getElementById("zone-form");
+  if (zoneForm) {
+    zoneForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const form = new FormData(zoneForm);
+      const status = document.getElementById("admin-status");
+      try {
+        state.zones = await api("/v1/cameras/CAM-03/zones", {
+          method: "POST",
+          body: JSON.stringify({
+            a_max: Number(form.get("a_max")),
+            b_min: Number(form.get("b_min")),
+            reason: form.get("reason"),
+          }),
+        });
+        await loadJob(state.jobId);
+        render();
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+  }
+  document.querySelectorAll("[data-revoke]").forEach((button) => {
+    button.onclick = async () => {
+      await api(`/v1/users/${button.dataset.revoke}/revoke-sessions`, { method: "POST" });
+      await loadJob(state.jobId);
+      render();
+    };
+  });
   const exportBtn = document.getElementById("export-btn");
   if (exportBtn) {
     exportBtn.onclick = () => {
@@ -685,7 +847,7 @@ async function onImport(event) {
         : "";
     status.textContent = result.duplicate
       ? `This recording was already imported as ${result.job_id}.`
-      : `Replay ${result.job_id}: ${result.summary.loaded} loaded, ${result.summary.unloaded} returned, ${result.summary.net} net.${comparison}`;
+      : `Replay ${result.job_id}: ${result.summary.loaded} loaded, ${result.summary.unloaded} returned, ${result.summary.net} net.${result.reanalysis ? " Isolated reanalysis." : ""}${comparison}`;
     await loadJob(result.job_id);
     render();
   } catch (error) {

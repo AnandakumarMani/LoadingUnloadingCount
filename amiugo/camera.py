@@ -98,6 +98,16 @@ def refresh_health(camera_id: str, site_id: str) -> dict[str, Any] | None:
                 (camera_id, site_id),
             ).fetchall()
         )
+    with connect() as conn:
+        zone = row_dict(
+            conn.execute(
+                "SELECT zone_version, a_max, b_min, model_digest FROM zone_versions WHERE camera_id = ? AND active = 1",
+                (camera_id,),
+            ).fetchone()
+        )
+    stopped = bool(camera.get("processing_stopped"))
+    if stopped:
+        health = "stopped"
     return {
         "camera_id": camera_id,
         "name": camera["name"],
@@ -106,6 +116,10 @@ def refresh_health(camera_id: str, site_id: str) -> dict[str, Any] | None:
         "last_frame_utc": last_frame,
         "source_configured": bool(source),
         "missing_intervals": gaps,
+        "processing_stopped": stopped,
+        "stop_reason": camera.get("stop_reason"),
+        "zone_version": None if not zone else zone["zone_version"],
+        "zones": None if not zone else {"a_max": zone["a_max"], "b_min": zone["b_min"], "model_digest": zone["model_digest"]},
     }
 
 

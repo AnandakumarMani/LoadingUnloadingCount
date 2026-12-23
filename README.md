@@ -18,6 +18,8 @@ The site computer owns the count. The dashboard, CSV export and Tamil/English as
 - Cursor pagination, reason/camera/shift filters, operator flags, and keep-unresolved review
 - Close decisions, documented variance, supervisor sign-off, and agent Open report links
 - Clip expiry that keeps metadata and marks evidence unavailable
+- Isolated reanalysis, supervisor promotion, and report snapshots
+- Zone versions, processing stop/resume, session revoke, and separate manual tallies
 
 The fixture detector used for replay is only for the synthetic development clip. It is not a site-validated bag model. No accuracy result is claimed.
 
