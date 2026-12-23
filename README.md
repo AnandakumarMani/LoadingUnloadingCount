@@ -10,7 +10,7 @@ The site computer owns the count. The dashboard, CSV export and Tamil/English as
 - Crossing engine with load, unload, turnback, stationary and tracking-gap rules
 - Isolated recorded-footage replay for MP4/AVI/MOV files
 - Role checks for viewer, operator, supervisor and admin
-- Read-only assistant answers in English and Tamil
+- Read-only assistant answers in English and Tamil for bag counts, motion deductions, and analytics
 - Camera health, dispatch open/close, and lane overlap checks
 - Admin RTSP registration that never returns the stream password
 
@@ -46,3 +46,5 @@ pytest
 ## Handbook example
 
 A truck with an order for 500 bags receives 492 bags and returns two. Confirmed net is 490. The provisional difference is 10. Three disputed movements remain outside the total.
+
+Ask the assistant "Show the motion deductions for D-104" to see returned bags deducted from the load, pending movements held out of the count, and the crossing rule. Replay analytics also report observations, tracks, and turnbacks that were not counted.

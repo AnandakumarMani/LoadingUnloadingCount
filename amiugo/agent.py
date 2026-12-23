@@ -5,7 +5,30 @@ from __future__ import annotations
 import re
 from typing import Any
 
-JOB_RE = re.compile(r"\bD-\d+\b", re.IGNORECASE)
+JOB_RE = re.compile(r"\b(?:D-\d+|R-[A-Z0-9]+)\b", re.IGNORECASE)
+ANALYTICS_MARKERS = (
+    "analytics",
+    "motion",
+    "deduct",
+    "turnback",
+    "turn back",
+    "timeline",
+    "held out",
+    "pending",
+    "why",
+    "பகுப்பாய்வு",
+    "இயக்கம்",
+    "கழி",
+    "திரும்ப",
+    "நிலுவை",
+    "ஏன்",
+)
+
+
+def wants_analytics(question: str) -> bool:
+    text = question or ""
+    lowered = text.lower()
+    return any(marker in lowered or marker in text for marker in ANALYTICS_MARKERS)
 
 
 def answer_question(question: str, language: str, summary: dict[str, Any] | None, allowed: bool) -> dict[str, Any]:
@@ -72,6 +95,64 @@ def answer_question(question: str, language: str, summary: dict[str, Any] | None
         "revision": summary["revision"],
         "view": "dispatch",
         "summary": summary,
+    }
+
+
+def answer_analytics(language: str, analytics: dict[str, Any] | None, allowed: bool) -> dict[str, Any]:
+    lang = "ta" if language == "ta" else "en"
+    if not allowed or analytics is None:
+        return answer_question("", language, None, False)
+
+    summary = analytics["summary"]
+    if summary["coverage"] != "complete":
+        return answer_question("", language, summary, True)
+
+    deductions = analytics["deductions"]
+    reasons = analytics["pending_reasons"]
+    motion = analytics["motion"]
+    reason_text = ", ".join(f"{item['reason']} {item['count']}" for item in reasons) or (
+        "இல்லை" if lang == "ta" else "none"
+    )
+
+    if lang == "ta":
+        parts = [
+            f"{summary['job_id']} பதிப்பு {summary['revision']}: {deductions['loaded']} ஏற்றப்பட்டன, {deductions['returned_deducted']} திரும்பிய மூட்டைகள் கழிக்கப்பட்டன, நிகர {deductions['net']}.",
+            f"நிலுவை இயக்கங்கள் எண்ணிக்கையில் சேர்க்கப்படவில்லை: {deductions['pending_held_out']} ({reason_text}).",
+        ]
+        if motion["available"]:
+            parts.append(
+                f"இயக்கப் பதிவு: {motion['observation_count']} கவனிப்புகள், {motion['track_count']} தடங்கள், {motion['turnbacks']} திரும்பிச் சென்ற இயக்கங்கள் எண்ணப்படவில்லை."
+            )
+        else:
+            parts.append("இந்த அனுப்பீட்டிற்கு கேமரா இயக்கத் தடம் சேமிக்கப்படவில்லை. மொத்தங்கள் உறுதிசெய்யப்பட்ட பதிவேட்டிலிருந்து வருகின்றன.")
+        parts.append("கண்டறிதல் ஒரு கவனிப்பு மட்டுமே. நிலையான மண்டலக் கடப்பே எண்ணிக்கையை உறுதி செய்கிறது.")
+        text = " ".join(parts)
+    else:
+        returned = deductions["returned_deducted"]
+        pending = deductions["pending_held_out"]
+        parts = [
+            f"{summary['job_id']} revision {summary['revision']}: {deductions['loaded']} loaded, {returned} returned {'bag' if returned == 1 else 'bags'} deducted, {deductions['net']} net.",
+            f"{pending} pending {'movement is' if pending == 1 else 'movements are'} held out of the count ({reason_text}).",
+        ]
+        if motion["available"]:
+            turnbacks = motion["turnbacks"]
+            parts.append(
+                f"Motion trace: {motion['observation_count']} observations across {motion['track_count']} tracks. {turnbacks} {'turnback was' if turnbacks == 1 else 'turnbacks were'} not counted."
+            )
+        else:
+            parts.append(
+                "No camera motion trace is stored for this dispatch. Totals still come from confirmed ledger events."
+            )
+        parts.append(analytics["rule"])
+        text = " ".join(parts)
+
+    return {
+        "answer": text,
+        "job_id": summary["job_id"],
+        "revision": summary["revision"],
+        "view": "analytics",
+        "summary": summary,
+        "analytics": analytics,
     }
 
 

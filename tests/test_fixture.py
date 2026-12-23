@@ -13,3 +13,6 @@ def test_synthetic_fixture_counts_loads_unload_and_ignores_turnback():
     assert len(loads) == 5
     assert len(unloads) == 1
     assert not [event for event in result["events"] if event["state"] == "pending"]
+    assert result["turnbacks"] == 1
+    assert result["observation_count"] > 0
+    assert result["track_count"] >= 6
