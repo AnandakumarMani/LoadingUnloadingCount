@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from amiugo.agent import answer_camera_health, answer_question, extract_job_id
-from amiugo.auth import authenticate, create_session, require_role, user_from_token
+from amiugo.auth import authenticate, create_session, require_role, revoke_sessions, user_from_token
 from amiugo import db
 from amiugo.camera import get_camera, refresh_health, save_source
 from amiugo.db import connect, row_dict, rows
@@ -80,8 +80,46 @@ class SignOffBody(BaseModel):
     expected_revision: int
 
 
+class StopBody(BaseModel):
+    reason: str = Field(min_length=3)
+
+
+class ZoneBody(BaseModel):
+    a_max: float
+    b_min: float
+    reason: str = Field(min_length=3)
+
+
+class UserAdminBody(BaseModel):
+    role: str | None = None
+    evidence_grant: bool | None = None
+    active: bool | None = None
+
+
+class ManualTallyBody(BaseModel):
+    loaded: int = Field(ge=0)
+    unloaded: int = Field(ge=0)
+    reason: str = Field(min_length=3)
+
+
+class PromoteBody(BaseModel):
+    expected_revision: int
+    reason: str = Field(min_length=3)
+
+
 def now_utc() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def active_zone(camera_id: str) -> dict[str, Any]:
+    with connect() as conn:
+        zone = row_dict(
+            conn.execute(
+                "SELECT * FROM zone_versions WHERE camera_id = ? AND active = 1",
+                (camera_id,),
+            ).fetchone()
+        )
+    return zone or {"zone_version": "Z-1", "a_max": 0.38, "b_min": 0.62, "model_digest": "fixture-blob"}
 
 
 def shift_for(occurred_utc: str, time_zone: str = "Asia/Kolkata") -> str:
@@ -159,6 +197,34 @@ def dispatch_summary(job_id: str, user: dict[str, Any], revision: int | None = N
     summary["isolated"] = bool(job["isolated"])
     summary["signed_off_utc"] = job.get("signed_off_utc")
     summary["signed_off_by"] = job.get("signed_off_by")
+    summary["zone_version"] = job.get("zone_version") or active_zone(job["camera_id"]).get("zone_version")
+    with connect() as conn:
+        tally = row_dict(
+            conn.execute(
+                "SELECT loaded, unloaded, reason, recorded_utc FROM manual_tallies WHERE job_id = ? ORDER BY recorded_utc DESC",
+                (job_id,),
+            ).fetchone()
+        )
+        run = row_dict(
+            conn.execute(
+                "SELECT run_id, analysis_rev, promoted, gap_id, parent_run_id FROM runs WHERE job_id = ? ORDER BY analysis_rev DESC",
+                (job_id,),
+            ).fetchone()
+        )
+    if tally:
+        summary["manual_tally"] = {
+            "loaded": tally["loaded"],
+            "unloaded": tally["unloaded"],
+            "net": tally["loaded"] - tally["unloaded"],
+            "reason": tally["reason"],
+            "recorded_utc": tally["recorded_utc"],
+            "camera_confirmed": False,
+        }
+    if run:
+        summary["run_id"] = run["run_id"]
+        summary["analysis_rev"] = run.get("analysis_rev") or 1
+        summary["promoted"] = bool(run.get("promoted"))
+        summary["gap_id"] = run.get("gap_id")
     with connect() as conn:
         run = row_dict(
             conn.execute(
@@ -249,7 +315,7 @@ def open_dispatch(body: OpenDispatchBody, request: Request) -> dict[str, Any]:
     if not job_id:
         raise HTTPException(status_code=422, detail="Invalid filters")
     health = refresh_health(CAMERA_ID, user["site_id"])
-    if not health or health["health"] != "healthy":
+    if not health or health["health"] != "healthy" or health.get("processing_stopped"):
         raise HTTPException(status_code=422, detail="Camera is not healthy enough to open a dispatch")
     with connect() as conn:
         existing = conn.execute("SELECT job_id FROM dispatches WHERE job_id = ?", (job_id,)).fetchone()
@@ -395,6 +461,112 @@ def set_camera_source(camera_id: str, body: SourceBody, request: Request) -> dic
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     audit(user["user_id"], "camera.source", camera_id, health["health"])
     return health
+
+
+@app.post("/v1/cameras/{camera_id}/stop")
+def stop_camera(camera_id: str, body: StopBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Denied scope")
+    camera = get_camera(camera_id, user["site_id"])
+    if not camera:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    stamp = now_utc()
+    with connect() as conn:
+        conn.execute(
+            "UPDATE cameras SET processing_stopped = 1, stop_reason = ? WHERE camera_id = ?",
+            (body.reason, camera_id),
+        )
+        job = row_dict(
+            conn.execute(
+                """
+                SELECT job_id FROM dispatches
+                WHERE camera_id = ? AND site_id = ? AND closed_utc IS NULL AND isolated = 0
+                """,
+                (camera_id, user["site_id"]),
+            ).fetchone()
+        )
+        if job:
+            conn.execute(
+                """
+                INSERT INTO coverage (coverage_id, job_id, start_utc, end_utc, reason, complete)
+                VALUES (?, ?, ?, ?, 'processing_stopped', 0)
+                """,
+                (f"gap-{job['job_id']}-{stamp}", job["job_id"], stamp, stamp),
+            )
+    audit(user["user_id"], "camera.stop", camera_id, "ok")
+    health = refresh_health(camera_id, user["site_id"])
+    assert health is not None
+    return health
+
+
+@app.post("/v1/cameras/{camera_id}/resume")
+def resume_camera(camera_id: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Denied scope")
+    camera = get_camera(camera_id, user["site_id"])
+    if not camera:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        conn.execute(
+            "UPDATE cameras SET processing_stopped = 0, stop_reason = NULL WHERE camera_id = ?",
+            (camera_id,),
+        )
+    audit(user["user_id"], "camera.resume", camera_id, "ok")
+    health = refresh_health(camera_id, user["site_id"])
+    assert health is not None
+    return health
+
+
+@app.get("/v1/cameras/{camera_id}/zones")
+def get_zones(camera_id: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    camera = get_camera(camera_id, user["site_id"])
+    if not camera:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        items = rows(
+            conn.execute(
+                "SELECT zone_version, a_max, b_min, model_digest, created_utc, active FROM zone_versions WHERE camera_id = ? ORDER BY created_utc",
+                (camera_id,),
+            ).fetchall()
+        )
+    return {"camera_id": camera_id, "items": items, "active": active_zone(camera_id)}
+
+
+@app.post("/v1/cameras/{camera_id}/zones")
+def save_zones(camera_id: str, body: ZoneBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Denied scope")
+    camera = get_camera(camera_id, user["site_id"])
+    if not camera:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    if not (0 < body.a_max < body.b_min < 1):
+        raise HTTPException(status_code=422, detail="Invalid filters")
+    with connect() as conn:
+        open_job = conn.execute(
+            """
+            SELECT job_id FROM dispatches
+            WHERE camera_id = ? AND site_id = ? AND closed_utc IS NULL AND isolated = 0
+            """,
+            (camera_id, user["site_id"]),
+        ).fetchone()
+        if open_job:
+            raise HTTPException(status_code=422, detail="Close or pause the active job before changing camera geometry")
+        count = conn.execute("SELECT COUNT(*) AS n FROM zone_versions WHERE camera_id = ?", (camera_id,)).fetchone()["n"]
+        version = f"Z-{count + 1}"
+        conn.execute("UPDATE zone_versions SET active = 0 WHERE camera_id = ?", (camera_id,))
+        conn.execute(
+            """
+            INSERT INTO zone_versions (zone_version, camera_id, a_max, b_min, model_digest, created_utc, active)
+            VALUES (?, ?, ?, ?, ?, ?, 1)
+            """,
+            (version, camera_id, body.a_max, body.b_min, "fixture-blob", now_utc()),
+        )
+    audit(user["user_id"], "camera.zones", camera_id, version)
+    return get_zones(camera_id, request)
 
 
 @app.get("/v1/events")
@@ -713,6 +885,20 @@ def export_csv(job_id: str, request: Request) -> StreamingResponse:
     summary = dispatch_summary(job_id, user)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
+    writer.writerow(["job_id", "revision", "coverage", "pending", "loaded", "unloaded", "net", "expected", "as_of"])
+    writer.writerow(
+        [
+            job_id,
+            summary["revision"],
+            summary["coverage"],
+            summary["pending"],
+            summary["loaded"],
+            summary["unloaded"],
+            summary["net"],
+            summary["expected"] if summary["expected"] is not None else "",
+            summary["as_of"],
+        ]
+    )
     writer.writerow(["job_id", "revision", "event_id", "direction", "state", "occurred_utc", "reason"])
     for event in job_events(job_id):
         writer.writerow(
@@ -777,6 +963,8 @@ async def import_recording(
     dispatch_ref: str = Form("REPLAY"),
     manual_loaded: int | None = Form(None),
     manual_unloaded: int | None = Form(None),
+    reanalyze: str = Form("false"),
+    gap_id: str | None = Form(None),
 ) -> dict[str, Any]:
     user = current_user(request)
     if not require_role(user, "operator"):
@@ -793,9 +981,16 @@ async def import_recording(
         dest.unlink(missing_ok=True)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    reanalyze_requested = str(reanalyze).lower() in {"1", "true", "yes", "on"}
     with connect() as conn:
-        existing = row_dict(conn.execute("SELECT * FROM runs WHERE source_hash = ?", (digest,)).fetchone())
-    if existing:
+        existing_runs = rows(
+            conn.execute(
+                "SELECT * FROM runs WHERE source_hash = ? ORDER BY analysis_rev",
+                (digest,),
+            ).fetchall()
+        )
+    existing = existing_runs[0] if existing_runs else None
+    if existing and not reanalyze_requested:
         return {
             "duplicate": True,
             "run_id": existing["run_id"],
@@ -804,34 +999,50 @@ async def import_recording(
         }
 
     analysis = analyze_fixture_clip(dest)
-    job_id = f"R-{digest[:8].upper()}"
-    run_id = f"run-{digest[:8]}"
+    analysis_rev = (existing_runs[-1].get("analysis_rev") or 1) + 1 if existing_runs else 1
+    suffix_id = digest[:8].upper()
+    job_id = f"R-{suffix_id}" if analysis_rev == 1 else f"R-{suffix_id}-A{analysis_rev}"
+    run_id = f"run-{suffix_id}" if analysis_rev == 1 else f"run-{suffix_id}-a{analysis_rev}"
     opened = datetime.now(timezone.utc).isoformat()
+    zone = active_zone(CAMERA_ID)
     with connect() as conn:
         conn.execute(
             """
             INSERT INTO dispatches (
                 job_id, site_id, lane_id, camera_id, expected_units, unit_type,
-                opened_utc, closed_utc, status, revision, illustrative, isolated
-            ) VALUES (?, ?, ?, ?, NULL, 'bag', ?, ?, 'replay', 1, 0, 1)
+                opened_utc, closed_utc, status, revision, illustrative, isolated, zone_version
+            ) VALUES (?, ?, ?, ?, NULL, 'bag', ?, ?, 'replay', 1, 0, 1, ?)
             """,
-            (job_id, SITE_ID, LANE_ID, CAMERA_ID, opened, opened),
+            (job_id, SITE_ID, LANE_ID, CAMERA_ID, opened, opened, zone["zone_version"]),
         )
         conn.execute(
             """
             INSERT INTO runs (
                 run_id, job_id, camera_id, source_hash, source_name, start_utc, end_utc,
-                isolated, status, manual_loaded, manual_unloaded
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'complete', ?, ?)
+                isolated, status, manual_loaded, manual_unloaded, analysis_rev, promoted, gap_id, parent_run_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'complete', ?, ?, ?, 0, ?, ?)
             """,
-            (run_id, job_id, CAMERA_ID, digest, file.filename, start_time, start_time, manual_loaded, manual_unloaded),
+            (
+                run_id,
+                job_id,
+                CAMERA_ID,
+                digest,
+                file.filename,
+                start_time,
+                start_time,
+                manual_loaded,
+                manual_unloaded,
+                analysis_rev,
+                gap_id,
+                None if not existing else existing["run_id"],
+            ),
         )
         conn.execute(
             """
             INSERT INTO coverage (coverage_id, job_id, start_utc, end_utc, reason, complete)
             VALUES (?, ?, ?, ?, 'replay', 1)
             """,
-            (f"cov-{digest[:8]}", job_id, start_time, start_time),
+            (f"cov-{suffix_id}-{analysis_rev}", job_id, start_time, start_time),
         )
         for index, event in enumerate(analysis["events"], start=1):
             conn.execute(
@@ -839,8 +1050,8 @@ async def import_recording(
                 INSERT INTO events (
                     event_id, job_id, run_id, camera_id, track_key, crossing_seq, direction,
                     occurred_utc, confidence, initial_state, clip_id, effective_state,
-                    effective_direction, reason
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0.8, ?, NULL, ?, ?, ?)
+                    effective_direction, reason, zone_version, model_digest
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0.8, ?, NULL, ?, ?, ?, ?, ?)
                 """,
                 (
                     f"{job_id}-E{index:03d}",
@@ -855,11 +1066,14 @@ async def import_recording(
                     event["state"],
                     event["direction"],
                     event["reason"],
+                    zone["zone_version"],
+                    zone["model_digest"],
                 ),
             )
-    audit(user["user_id"], "recording.import", job_id, "ok")
+    audit(user["user_id"], "recording.reanalyze" if existing else "recording.import", job_id, "ok")
     return {
         "duplicate": False,
+        "reanalysis": bool(existing),
         "run_id": run_id,
         "job_id": job_id,
         "probe": probe,
@@ -867,7 +1081,203 @@ async def import_recording(
         "note": "Replay is isolated from live dispatch totals. The fixture detector is not a site-validated bag model.",
         "summary": dispatch_summary(job_id, user),
         "dispatch_ref": dispatch_ref,
+        "gap_id": gap_id,
     }
+
+
+@app.post("/v1/runs/{run_id}/promote")
+def promote_run(run_id: str, body: PromoteBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "supervisor"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        run = row_dict(conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone())
+    if not run:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    replay = load_job(run["job_id"], user)
+    if run.get("gap_id"):
+        with connect() as conn:
+            gap = row_dict(conn.execute("SELECT * FROM coverage WHERE coverage_id = ?", (run["gap_id"],)).fetchone())
+        if not gap:
+            raise HTTPException(status_code=422, detail="Invalid filters")
+        live = load_job(gap["job_id"], user)
+        if live["revision"] != body.expected_revision:
+            raise HTTPException(status_code=409, detail="Stale revision")
+        events = job_events(run["job_id"])
+        with connect() as conn:
+            for index, event in enumerate(events, start=1):
+                conn.execute(
+                    """
+                    INSERT INTO events (
+                        event_id, job_id, run_id, camera_id, track_key, crossing_seq, direction,
+                        occurred_utc, confidence, initial_state, clip_id, effective_state,
+                        effective_direction, reason, zone_version, model_digest
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"{live['job_id']}-R{run_id[-4:]}-{index:03d}",
+                        live["job_id"],
+                        run_id,
+                        event["camera_id"],
+                        f"{run_id}-{event['track_key']}",
+                        event["crossing_seq"],
+                        event["direction"],
+                        event["occurred_utc"],
+                        event["confidence"],
+                        event["initial_state"],
+                        event["clip_id"],
+                        event["effective_state"],
+                        event["effective_direction"],
+                        event["reason"],
+                        event.get("zone_version"),
+                        event.get("model_digest"),
+                    ),
+                )
+            conn.execute(
+                "UPDATE coverage SET complete = 1, reason = 'recovered' WHERE coverage_id = ?",
+                (run["gap_id"],),
+            )
+            conn.execute(
+                "UPDATE dispatches SET revision = revision + 1 WHERE job_id = ?",
+                (live["job_id"],),
+            )
+            conn.execute("UPDATE runs SET promoted = 1 WHERE run_id = ?", (run_id,))
+        audit(user["user_id"], "run.promote", run_id, live["job_id"])
+        return dispatch_summary(live["job_id"], user)
+
+    if replay["revision"] != body.expected_revision:
+        raise HTTPException(status_code=409, detail="Stale revision")
+    with connect() as conn:
+        conn.execute("UPDATE runs SET promoted = 1 WHERE run_id = ?", (run_id,))
+        conn.execute(
+            "UPDATE dispatches SET revision = revision + 1, status = 'promoted' WHERE job_id = ?",
+            (run["job_id"],),
+        )
+    audit(user["user_id"], "run.promote", run_id, body.reason)
+    return dispatch_summary(run["job_id"], user)
+
+
+@app.post("/v1/dispatches/{job_id}/snapshots")
+def create_snapshot(job_id: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "supervisor"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    summary = dispatch_summary(job_id, user)
+    snapshot_id = secrets.token_urlsafe(12)
+    payload = {
+        "job_id": job_id,
+        "revision": summary["revision"],
+        "loaded": summary["loaded"],
+        "unloaded": summary["unloaded"],
+        "net": summary["net"],
+        "expected": summary["expected"],
+        "pending": summary["pending"],
+        "coverage": summary["coverage"],
+        "as_of": summary["as_of"],
+    }
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO snapshots (snapshot_id, job_id, revision, generated_utc, payload_json) VALUES (?, ?, ?, ?, ?)",
+            (snapshot_id, job_id, summary["revision"], now_utc(), json.dumps(payload)),
+        )
+    audit(user["user_id"], "snapshot.create", job_id, str(summary["revision"]))
+    return {"snapshot_id": snapshot_id, **payload}
+
+
+@app.get("/v1/snapshots/{snapshot_id}")
+def get_snapshot(snapshot_id: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    with connect() as conn:
+        snapshot = row_dict(conn.execute("SELECT * FROM snapshots WHERE snapshot_id = ?", (snapshot_id,)).fetchone())
+    if not snapshot:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    load_job(snapshot["job_id"], user)
+    payload = json.loads(snapshot["payload_json"])
+    current = dispatch_summary(snapshot["job_id"], user)
+    payload["stale"] = current["revision"] != snapshot["revision"]
+    payload["snapshot_id"] = snapshot_id
+    return payload
+
+
+@app.post("/v1/dispatches/{job_id}/manual-tally")
+def record_manual_tally(job_id: str, body: ManualTallyBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "supervisor"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    load_job(job_id, user)
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO manual_tallies (tally_id, job_id, loaded, unloaded, reason, actor_id, recorded_utc)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (secrets.token_hex(8), job_id, body.loaded, body.unloaded, body.reason, user["user_id"], now_utc()),
+        )
+    audit(user["user_id"], "manual.tally", job_id, "ok")
+    return dispatch_summary(job_id, user)
+
+
+@app.get("/v1/users")
+def list_users(request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        items = rows(
+            conn.execute(
+                "SELECT username, role, site_id, evidence_grant, COALESCE(active, 1) AS active FROM users WHERE site_id = ? ORDER BY username",
+                (user["site_id"],),
+            ).fetchall()
+        )
+    return {"items": items}
+
+
+@app.post("/v1/users/{username}")
+def update_user(username: str, body: UserAdminBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        target = row_dict(
+            conn.execute(
+                "SELECT * FROM users WHERE username = ? AND site_id = ?",
+                (username, user["site_id"]),
+            ).fetchone()
+        )
+        if not target:
+            raise HTTPException(status_code=403, detail="Denied scope")
+        role = body.role or target["role"]
+        if role not in {"viewer", "operator", "supervisor", "admin"}:
+            raise HTTPException(status_code=422, detail="Invalid filters")
+        evidence = target["evidence_grant"] if body.evidence_grant is None else int(body.evidence_grant)
+        active = target.get("active", 1) if body.active is None else int(body.active)
+        conn.execute(
+            "UPDATE users SET role = ?, evidence_grant = ?, active = ? WHERE user_id = ?",
+            (role, evidence, active, target["user_id"]),
+        )
+    if body.active is False:
+        revoke_sessions(target["user_id"])
+    audit(user["user_id"], "user.update", username, role)
+    return {"username": username, "role": role, "evidence_grant": bool(evidence), "active": bool(active)}
+
+
+@app.post("/v1/users/{username}/revoke-sessions")
+def revoke_user_sessions(username: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        target = row_dict(
+            conn.execute(
+                "SELECT * FROM users WHERE username = ? AND site_id = ?",
+                (username, user["site_id"]),
+            ).fetchone()
+        )
+    if not target:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    revoke_sessions(target["user_id"])
+    audit(user["user_id"], "user.revoke", username, "ok")
+    return {"username": username, "revoked": True}
 
 
 @app.get("/")

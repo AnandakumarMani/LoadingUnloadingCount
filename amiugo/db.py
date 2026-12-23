@@ -39,6 +39,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
     _add_column(conn, "events", "flag_reason", "TEXT")
     _add_column(conn, "views", "view_name", "TEXT")
     _add_column(conn, "views", "filters_json", "TEXT")
+    _add_column(conn, "users", "active", "INTEGER NOT NULL DEFAULT 1")
+    _add_column(conn, "cameras", "processing_stopped", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "cameras", "stop_reason", "TEXT")
+    _add_column(conn, "dispatches", "zone_version", "TEXT")
+    _add_column(conn, "runs", "analysis_rev", "INTEGER NOT NULL DEFAULT 1")
+    _add_column(conn, "runs", "promoted", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "runs", "gap_id", "TEXT")
+    _add_column(conn, "runs", "parent_run_id", "TEXT")
+    _add_column(conn, "events", "zone_version", "TEXT")
+    _add_column(conn, "events", "model_digest", "TEXT")
 
 
 def init_db() -> None:
@@ -56,7 +66,8 @@ def init_db() -> None:
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL,
                 site_id TEXT NOT NULL,
-                evidence_grant INTEGER NOT NULL DEFAULT 0
+                evidence_grant INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 1
             );
             CREATE TABLE IF NOT EXISTS sessions (
                 token TEXT PRIMARY KEY,
@@ -69,7 +80,9 @@ def init_db() -> None:
                 name TEXT NOT NULL,
                 lane_id TEXT NOT NULL,
                 health TEXT NOT NULL,
-                last_frame_utc TEXT
+                last_frame_utc TEXT,
+                processing_stopped INTEGER NOT NULL DEFAULT 0,
+                stop_reason TEXT
             );
             CREATE TABLE IF NOT EXISTS dispatches (
                 job_id TEXT PRIMARY KEY,
@@ -87,7 +100,8 @@ def init_db() -> None:
                 signed_off_utc TEXT,
                 signed_off_by TEXT,
                 documented_variance INTEGER,
-                variance_reason TEXT
+                variance_reason TEXT,
+                zone_version TEXT
             );
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY,
@@ -98,7 +112,11 @@ def init_db() -> None:
                 start_utc TEXT,
                 end_utc TEXT,
                 isolated INTEGER NOT NULL DEFAULT 1,
-                status TEXT NOT NULL
+                status TEXT NOT NULL,
+                analysis_rev INTEGER NOT NULL DEFAULT 1,
+                promoted INTEGER NOT NULL DEFAULT 0,
+                gap_id TEXT,
+                parent_run_id TEXT
             );
             CREATE TABLE IF NOT EXISTS events (
                 event_id TEXT PRIMARY KEY,
@@ -117,6 +135,8 @@ def init_db() -> None:
                 reason TEXT,
                 flagged INTEGER NOT NULL DEFAULT 0,
                 flag_reason TEXT,
+                zone_version TEXT,
+                model_digest TEXT,
                 UNIQUE (run_id, camera_id, track_key, crossing_seq)
             );
             CREATE TABLE IF NOT EXISTS reviews (
@@ -159,6 +179,31 @@ def init_db() -> None:
                 camera_id TEXT PRIMARY KEY,
                 stream_url TEXT NOT NULL,
                 updated_utc TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS zone_versions (
+                zone_version TEXT PRIMARY KEY,
+                camera_id TEXT NOT NULL,
+                a_max REAL NOT NULL,
+                b_min REAL NOT NULL,
+                model_digest TEXT NOT NULL,
+                created_utc TEXT NOT NULL,
+                active INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS snapshots (
+                snapshot_id TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                generated_utc TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS manual_tallies (
+                tally_id TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL,
+                loaded INTEGER NOT NULL,
+                unloaded INTEGER NOT NULL,
+                reason TEXT NOT NULL,
+                actor_id TEXT NOT NULL,
+                recorded_utc TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS audit (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -25,6 +25,15 @@ def seed_if_empty() -> None:
                     "UPDATE cameras SET health = 'not_connected' WHERE camera_id = ? AND health = 'healthy'",
                     (CAMERA_ID,),
                 )
+            zone = conn.execute("SELECT zone_version FROM zone_versions WHERE camera_id = ?", (CAMERA_ID,)).fetchone()
+            if not zone:
+                conn.execute(
+                    """
+                    INSERT INTO zone_versions (zone_version, camera_id, a_max, b_min, model_digest, created_utc, active)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                    """,
+                    ("Z-1", CAMERA_ID, 0.38, 0.62, "fixture-blob", datetime.now(timezone.utc).isoformat()),
+                )
             return
 
         conn.execute(
@@ -51,6 +60,13 @@ def seed_if_empty() -> None:
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (CAMERA_ID, SITE_ID, "Bay 01 dock camera", LANE_ID, "not_connected", None),
+        )
+        conn.execute(
+            """
+            INSERT INTO zone_versions (zone_version, camera_id, a_max, b_min, model_digest, created_utc, active)
+            VALUES (?, ?, ?, ?, ?, ?, 1)
+            """,
+            ("Z-1", CAMERA_ID, 0.38, 0.62, "fixture-blob", datetime.now(timezone.utc).isoformat()),
         )
 
         opened = datetime(2026, 12, 23, 4, 30, tzinfo=timezone.utc)
