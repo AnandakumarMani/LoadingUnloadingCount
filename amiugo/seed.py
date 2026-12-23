@@ -110,9 +110,9 @@ def seed_if_empty() -> None:
                     event_id, job_id, run_id, camera_id, track_key, crossing_seq, direction,
                     occurred_utc, confidence, initial_state, clip_id, effective_state,
                     effective_direction, reason
-                ) VALUES (?, 'D-104', 'run-d104', ?, ?, 1, 'load', ?, 0.61, 'pending', NULL, 'pending', 'load', ?)
+                ) VALUES (?, 'D-104', 'run-d104', ?, ?, 1, 'load', ?, 0.61, 'pending', ?, 'pending', 'load', ?)
                 """,
-                (f"E-P{i:03d}", CAMERA_ID, f"pending-{i}", _utc(opened, 2500 + i * 15), reason),
+                (f"E-P{i:03d}", CAMERA_ID, f"pending-{i}", _utc(opened, 2500 + i * 15), f"clip-p{i}", reason),
             )
             conn.execute(
                 """

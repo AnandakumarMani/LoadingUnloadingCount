@@ -6,7 +6,15 @@ const state = {
   events: [],
   jobs: [],
   health: null,
+  coverage: [],
+  audit: [],
+  selectedEvent: null,
+  filters: { direction: "", state: "pending", date: "", reason: "", camera_id: "", shift: "", flagged: "" },
   answer: null,
+  reportView: null,
+  nextCursor: null,
+  eventsTotal: 0,
+  staleReport: false,
 };
 
 const copy = {
@@ -81,10 +89,26 @@ async function boot() {
 async function loadJob(jobId) {
   state.jobId = jobId;
   state.summary = await api(`/v1/dispatches/${jobId}`);
-  const events = await api(`/v1/events?job_id=${jobId}&state=pending`);
+  const params = new URLSearchParams({ job_id: jobId });
+  if (state.filters.direction) params.set("direction", state.filters.direction);
+  if (state.filters.state) params.set("state", state.filters.state);
+  if (state.filters.date) params.set("date", state.filters.date);
+  if (state.filters.reason) params.set("reason", state.filters.reason);
+  if (state.filters.camera_id) params.set("camera_id", state.filters.camera_id);
+  if (state.filters.shift) params.set("shift", state.filters.shift);
+  if (state.filters.flagged) params.set("flagged", state.filters.flagged);
+  const events = await api(`/v1/events?${params.toString()}`);
   state.events = events.items;
+  state.nextCursor = events.next_cursor;
+  state.eventsTotal = events.total;
   state.jobs = (await api("/v1/dispatches")).items;
   state.health = await api("/v1/cameras/CAM-03/health");
+  state.coverage = (await api(`/v1/dispatches/${jobId}/coverage`)).items;
+  if (["supervisor", "admin"].includes(state.user.role)) {
+    state.audit = (await api("/v1/audit")).items;
+  } else {
+    state.audit = [];
+  }
 }
 
 function render() {
@@ -138,18 +162,40 @@ function render() {
             </div>
             ${s.illustrative ? `<p class="note">${t("illustrative")}</p>` : ""}
             <div class="metrics">
-              <div class="metric"><b>${s.loaded}</b><span>${t("loaded")}</span></div>
-              <div class="metric"><b>${s.unloaded}</b><span>${t("returned")}</span></div>
+              <button class="metric" data-filter-direction="load" data-filter-state="confirmed"><b>${s.loaded}</b><span>${t("loaded")}</span></button>
+              <button class="metric" data-filter-direction="unload" data-filter-state="confirmed"><b>${s.unloaded}</b><span>${t("returned")}</span></button>
               <div class="metric"><b>${s.net} / ${s.expected ?? "—"}</b><span>${t("net")}</span></div>
-              <div class="metric"><b>${s.pending}</b><span>${t("pending")}</span></div>
+              <button class="metric" data-filter-state="pending"><b>${s.pending}</b><span>${t("pending")}</span></button>
             </div>
+            ${
+              s.manual_loaded != null
+                ? `<p class="note">Manual comparison: AI net ${s.net}, manual net ${s.manual_net}, difference ${s.manual_difference}.</p>`
+                : ""
+            }
             <div class="banner">${shortfall}</div>
+            <p class="note">Job status: ${s.job_status}${s.closed_utc ? ` · close decision ${s.close_decision}` : ""}${s.signed_off ? " · signed off" : ""}</p>
+            ${
+              s.documented_variance != null
+                ? `<p class="note">Documented variance ${s.documented_variance}: ${s.variance_reason}. Physical counts were not changed.</p>`
+                : ""
+            }
+            ${state.staleReport ? `<p class="note">This report revision changed. Refresh before comparing totals.</p>` : ""}
             <div class="row">
               <button class="secondary" id="review-btn">${t("review")}</button>
               ${state.user.role === "supervisor" || state.user.role === "admin" ? `<button class="secondary" id="export-btn">${t("exportCsv")}</button>` : ""}
               ${
                 !s.isolated && !s.closed_utc && ["operator", "supervisor", "admin"].includes(state.user.role)
                   ? `<button class="secondary" id="close-btn">Close dispatch</button>`
+                  : ""
+              }
+              ${
+                s.closed_utc && s.close_decision === "difference" && s.documented_variance == null && ["supervisor", "admin"].includes(state.user.role)
+                  ? `<button class="secondary" id="variance-btn">Record variance</button>`
+                  : ""
+              }
+              ${
+                s.closed_utc && !s.signed_off && ["supervisor", "admin"].includes(state.user.role)
+                  ? `<button id="signoff-btn">Sign off</button>`
                   : ""
               }
             </div>
@@ -163,7 +209,57 @@ function render() {
             </div>
           </div>
           <div class="panel" style="margin-top:18px">
-            <h2>${t("review")}</h2>
+            <h2>Movements</h2>
+            <div class="row filters">
+              <label>Direction
+                <select id="filter-direction">
+                  <option value="">All</option>
+                  <option value="load" ${state.filters.direction === "load" ? "selected" : ""}>Load</option>
+                  <option value="unload" ${state.filters.direction === "unload" ? "selected" : ""}>Unload</option>
+                </select>
+              </label>
+              <label>State
+                <select id="filter-state">
+                  <option value="">All</option>
+                  <option value="pending" ${state.filters.state === "pending" ? "selected" : ""}>Pending</option>
+                  <option value="confirmed" ${state.filters.state === "confirmed" ? "selected" : ""}>Confirmed</option>
+                  <option value="rejected" ${state.filters.state === "rejected" ? "selected" : ""}>Rejected</option>
+                </select>
+              </label>
+              <label>Date
+                <input id="filter-date" type="date" value="${state.filters.date}" />
+              </label>
+              <label>Reason
+                <select id="filter-reason">
+                  <option value="">All</option>
+                  <option value="crossing" ${state.filters.reason === "crossing" ? "selected" : ""}>Crossing</option>
+                  <option value="merged_bags" ${state.filters.reason === "merged_bags" ? "selected" : ""}>Merged bags</option>
+                  <option value="tracking_gap" ${state.filters.reason === "tracking_gap" ? "selected" : ""}>Tracking gap</option>
+                  <option value="unclear_crossing" ${state.filters.reason === "unclear_crossing" ? "selected" : ""}>Unclear crossing</option>
+                </select>
+              </label>
+              <label>Camera
+                <select id="filter-camera">
+                  <option value="">All</option>
+                  <option value="CAM-03" ${state.filters.camera_id === "CAM-03" ? "selected" : ""}>CAM-03</option>
+                </select>
+              </label>
+              <label>Shift
+                <select id="filter-shift">
+                  <option value="">All</option>
+                  <option value="morning" ${state.filters.shift === "morning" ? "selected" : ""}>Morning</option>
+                  <option value="afternoon" ${state.filters.shift === "afternoon" ? "selected" : ""}>Afternoon</option>
+                  <option value="night" ${state.filters.shift === "night" ? "selected" : ""}>Night</option>
+                </select>
+              </label>
+              <label>Flags
+                <select id="filter-flagged">
+                  <option value="">All</option>
+                  <option value="true" ${state.filters.flagged === "true" ? "selected" : ""}>Flagged</option>
+                </select>
+              </label>
+            </div>
+            <p class="note">Active filters: ${state.filters.direction || "all directions"} · ${state.filters.state || "all states"} · ${state.filters.date || "all dates"} · ${state.filters.reason || "all reasons"} · ${state.filters.camera_id || "all cameras"} · ${state.filters.shift || "all shifts"} · showing ${state.events.length} of ${state.eventsTotal}</p>
             <div class="event-list" id="event-list">
               ${
                 state.events.length
@@ -171,25 +267,67 @@ function render() {
                       .map(
                         (event) => `
                     <article class="event">
-                      <span class="tag pending">${event.effective_state}</span>
+                      <span class="tag ${event.effective_state === "pending" ? "pending" : event.effective_direction}">${event.effective_state}</span>
                       <div>
-                        <strong>${event.event_id}</strong>
-                        <div class="muted">${event.reason || event.effective_direction} · ${event.occurred_utc}</div>
+                        <button class="linkish" data-event="${event.event_id}"><strong>${event.event_id}</strong></button>
+                        <div class="muted">${event.effective_direction} · ${event.reason || "crossing"} · evidence ${event.evidence_status} · ${event.occurred_utc}</div>
                       </div>
                       ${
-                        state.user.role === "supervisor" || state.user.role === "admin"
+                        (state.user.role === "supervisor" || state.user.role === "admin") && event.effective_state === "pending"
                           ? `<div class="row">
                               <button data-confirm="${event.event_id}">Confirm</button>
                               <button class="secondary" data-reject="${event.event_id}">Reject</button>
+                              <button class="secondary" data-correct="${event.event_id}">Correct</button>
+                              <button class="secondary" data-unresolved="${event.event_id}">Keep unresolved</button>
                             </div>`
-                          : `<span class="muted">Supervisor review required</span>`
+                          : `<span class="muted">${event.flagged ? `Flagged · ${event.flag_reason}` : event.effective_state === "pending" ? "Supervisor review required" : "Recorded"}</span>`
                       }
                     </article>`
                       )
                       .join("")
-                  : `<p class="muted">No pending movements.</p>`
+                  : `<p class="muted">No movements match the current filters.</p>`
               }
             </div>
+            ${state.nextCursor ? `<button class="secondary" id="more-btn">Load more movements</button>` : ""}
+            ${
+              state.selectedEvent
+                ? `<div class="detail">
+                    <h3>${state.selectedEvent.event.event_id}</h3>
+                    <p>Original ${state.selectedEvent.event.direction} · current ${state.selectedEvent.event.effective_direction} · ${state.selectedEvent.event.effective_state}</p>
+                    <p class="note">Evidence ${state.selectedEvent.event.evidence_status}${state.selectedEvent.clip ? ` · clip ${state.selectedEvent.clip.status}` : ""}${state.selectedEvent.evidence_access ? "" : " · clip playback needs an evidence grant"}</p>
+                    <p class="note">Original ${state.selectedEvent.event.direction} / ${state.selectedEvent.event.initial_state} · current ${state.selectedEvent.event.effective_direction} / ${state.selectedEvent.event.effective_state}</p>
+                    <div class="row">
+                      <button class="secondary" id="prev-event" ${state.selectedEvent.previous ? "" : "disabled"}>Previous ${state.selectedEvent.previous?.event_id || ""}</button>
+                      <button class="secondary" id="next-event" ${state.selectedEvent.next ? "" : "disabled"}>Next ${state.selectedEvent.next?.event_id || ""}</button>
+                      ${
+                        ["operator", "supervisor", "admin"].includes(state.user.role)
+                          ? `<button class="secondary" id="flag-event">Flag suspected mistake</button>`
+                          : ""
+                      }
+                    </div>
+                    ${
+                      state.selectedEvent.reviews.length
+                        ? state.selectedEvent.reviews
+                            .map((review) => `<p class="note">${review.decided_utc}: ${review.decision} · ${review.reason}</p>`)
+                            .join("")
+                        : `<p class="note">No review decisions yet.</p>`
+                    }
+                  </div>`
+                : ""
+            }
+          </div>
+          <div class="panel" style="margin-top:18px">
+            <h2>Coverage</h2>
+            ${
+              state.coverage.length
+                ? state.coverage
+                    .map(
+                      (item) =>
+                        `<p class="note">${item.complete ? "Complete" : "Gap"} · ${item.reason} · ${item.start_utc} to ${item.end_utc}</p>`
+                    )
+                    .join("")
+                : `<p class="note">No coverage records.</p>`
+            }
           </div>
         </section>
         <aside class="stack">
@@ -236,6 +374,7 @@ function render() {
               <button id="ask-btn">${t("send")}</button>
             </div>
             <div class="answer" id="answer">${state.answer || "The assistant is read-only. It uses the same totals as this dashboard."}</div>
+            ${state.reportView ? `<button class="secondary" id="open-report">Open report</button>` : ""}
           </section>
           <section class="panel">
             <h2>${t("importTitle")}</h2>
@@ -244,10 +383,23 @@ function render() {
               <label>Recording<input type="file" name="file" accept=".mp4,.avi,.mov" required /></label>
               <label>Start time<input name="start_time" value="2026-12-23T10:00:00+05:30" required /></label>
               <label>Time zone<input name="time_zone" value="Asia/Kolkata" required /></label>
+              <label>Manual loads<input name="manual_loaded" type="number" min="0" placeholder="Optional" /></label>
+              <label>Manual unloads<input name="manual_unloaded" type="number" min="0" placeholder="Optional" /></label>
               <button type="submit">Analyze isolated replay</button>
             </form>
             <p class="note" id="import-status"></p>
           </section>
+          ${
+            state.audit.length
+              ? `<section class="panel">
+                  <h2>Audit</h2>
+                  ${state.audit
+                    .slice(0, 8)
+                    .map((item) => `<p class="note">${item.time_utc} · ${item.operation} · ${item.result}</p>`)
+                    .join("")}
+                </section>`
+              : ""
+          }
         </aside>
       </main>
     </div>`;
@@ -270,12 +422,50 @@ function render() {
       render();
     };
   });
+  const reviewBtn = document.getElementById("review-btn");
+  if (reviewBtn) {
+    reviewBtn.onclick = async () => {
+      state.filters.direction = "";
+      state.filters.state = "pending";
+      state.selectedEvent = null;
+      await loadJob(state.jobId);
+      render();
+    };
+  }
   const closeBtn = document.getElementById("close-btn");
   if (closeBtn) {
     closeBtn.onclick = async () => {
       await api(`/v1/dispatches/${state.jobId}/close`, { method: "POST" });
       await loadJob(state.jobId);
       render();
+    };
+  }
+  const varianceBtn = document.getElementById("variance-btn");
+  if (varianceBtn) {
+    varianceBtn.onclick = async () => {
+      const reason = window.prompt("Reason for the documented variance. Physical counts stay unchanged.");
+      if (!reason) return;
+      await api(`/v1/dispatches/${state.jobId}/variance`, {
+        method: "POST",
+        body: JSON.stringify({ reason, expected_revision: state.summary.revision }),
+      });
+      await loadJob(state.jobId);
+      render();
+    };
+  }
+  const signoffBtn = document.getElementById("signoff-btn");
+  if (signoffBtn) {
+    signoffBtn.onclick = async () => {
+      try {
+        await api(`/v1/dispatches/${state.jobId}/sign-off`, {
+          method: "POST",
+          body: JSON.stringify({ expected_revision: state.summary.revision }),
+        });
+        await loadJob(state.jobId);
+        render();
+      } catch (error) {
+        window.alert(error.message);
+      }
     };
   }
   const openForm = document.getElementById("open-form");
@@ -329,6 +519,104 @@ function render() {
   document.querySelectorAll("[data-reject]").forEach((button) => {
     button.onclick = () => onReview(button.dataset.reject, "reject");
   });
+  document.querySelectorAll("[data-correct]").forEach((button) => {
+    button.onclick = () => onReview(button.dataset.correct, "correct");
+  });
+  document.querySelectorAll("[data-unresolved]").forEach((button) => {
+    button.onclick = () => onReview(button.dataset.unresolved, "unresolved");
+  });
+  document.querySelectorAll("[data-event]").forEach((button) => {
+    button.onclick = async () => {
+      state.selectedEvent = await api(`/v1/events/${button.dataset.event}`);
+      render();
+    };
+  });
+  const moreBtn = document.getElementById("more-btn");
+  if (moreBtn) {
+    moreBtn.onclick = async () => {
+      const params = new URLSearchParams({ job_id: state.jobId, cursor: state.nextCursor });
+      if (state.filters.direction) params.set("direction", state.filters.direction);
+      if (state.filters.state) params.set("state", state.filters.state);
+      if (state.filters.date) params.set("date", state.filters.date);
+      if (state.filters.reason) params.set("reason", state.filters.reason);
+      if (state.filters.camera_id) params.set("camera_id", state.filters.camera_id);
+      if (state.filters.shift) params.set("shift", state.filters.shift);
+      if (state.filters.flagged) params.set("flagged", state.filters.flagged);
+      const events = await api(`/v1/events?${params.toString()}`);
+      state.events = state.events.concat(events.items);
+      state.nextCursor = events.next_cursor;
+      state.eventsTotal = events.total;
+      render();
+    };
+  }
+  const prevEvent = document.getElementById("prev-event");
+  if (prevEvent && state.selectedEvent?.previous) {
+    prevEvent.onclick = async () => {
+      state.selectedEvent = await api(`/v1/events/${state.selectedEvent.previous.event_id}`);
+      render();
+    };
+  }
+  const nextEvent = document.getElementById("next-event");
+  if (nextEvent && state.selectedEvent?.next) {
+    nextEvent.onclick = async () => {
+      state.selectedEvent = await api(`/v1/events/${state.selectedEvent.next.event_id}`);
+      render();
+    };
+  }
+  const flagEvent = document.getElementById("flag-event");
+  if (flagEvent && state.selectedEvent) {
+    flagEvent.onclick = async () => {
+      const reason = window.prompt("Why should this movement be reviewed?");
+      if (!reason) return;
+      state.selectedEvent = await api(`/v1/events/${state.selectedEvent.event.event_id}/flag`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+      await loadJob(state.jobId);
+      render();
+    };
+  }
+  const openReport = document.getElementById("open-report");
+  if (openReport && state.reportView) {
+    openReport.onclick = async () => {
+      const view = await api(`/v1/views/${state.reportView.view_id}`);
+      state.staleReport = Boolean(view.stale);
+      if (view.filters) {
+        state.filters.direction = view.filters.direction || "";
+        state.filters.state = view.filters.state || "";
+      }
+      await loadJob(view.job_id);
+      render();
+    };
+  }
+  document.querySelectorAll("[data-filter-state]").forEach((button) => {
+    button.onclick = async () => {
+      state.filters.direction = button.dataset.filterDirection || "";
+      state.filters.state = button.dataset.filterState || "";
+      state.selectedEvent = null;
+      await loadJob(state.jobId);
+      render();
+    };
+  });
+  const applyFilters = async () => {
+    state.filters.direction = document.getElementById("filter-direction").value;
+    state.filters.state = document.getElementById("filter-state").value;
+    state.filters.date = document.getElementById("filter-date").value;
+    state.filters.reason = document.getElementById("filter-reason").value;
+    state.filters.camera_id = document.getElementById("filter-camera").value;
+    state.filters.shift = document.getElementById("filter-shift").value;
+    state.filters.flagged = document.getElementById("filter-flagged").value;
+    state.selectedEvent = null;
+    await loadJob(state.jobId);
+    render();
+  };
+  document.getElementById("filter-direction").onchange = applyFilters;
+  document.getElementById("filter-state").onchange = applyFilters;
+  document.getElementById("filter-date").onchange = applyFilters;
+  document.getElementById("filter-reason").onchange = applyFilters;
+  document.getElementById("filter-camera").onchange = applyFilters;
+  document.getElementById("filter-shift").onchange = applyFilters;
+  document.getElementById("filter-flagged").onchange = applyFilters;
 }
 
 async function onLogin(event) {
@@ -353,23 +641,31 @@ async function onAsk() {
     body: JSON.stringify({ question, language: state.language, job_id: state.jobId }),
   });
   state.answer = result.answer;
-  document.getElementById("answer").textContent = result.answer;
+  state.reportView = result.open_report || null;
+  render();
 }
 
 async function onReview(eventId, decision) {
   const reason = window.prompt("Reason for this review decision");
   if (!reason) return;
+  let corrected_direction = null;
+  if (decision === "correct") {
+    corrected_direction = window.prompt("Corrected direction: load or unload");
+    if (!corrected_direction) return;
+  }
   state.summary = await api("/v1/reviews", {
     method: "POST",
     body: JSON.stringify({
       event_id: eventId,
       decision,
       reason,
+      corrected_direction,
       expected_revision: state.summary.revision,
       idempotency_key: `${eventId}-${decision}-${Date.now()}`,
     }),
   });
   state.answer = null;
+  state.selectedEvent = null;
   await loadJob(state.jobId);
   render();
 }
@@ -383,9 +679,13 @@ async function onImport(event) {
       method: "POST",
       body: new FormData(event.target),
     });
+    const comparison =
+      result.summary.manual_loaded != null
+        ? ` Manual net ${result.summary.manual_net}, difference ${result.summary.manual_difference}.`
+        : "";
     status.textContent = result.duplicate
       ? `This recording was already imported as ${result.job_id}.`
-      : `Replay ${result.job_id}: ${result.summary.loaded} loaded, ${result.summary.unloaded} returned, ${result.summary.net} net.`;
+      : `Replay ${result.job_id}: ${result.summary.loaded} loaded, ${result.summary.unloaded} returned, ${result.summary.net} net.${comparison}`;
     await loadJob(result.job_id);
     render();
   } catch (error) {

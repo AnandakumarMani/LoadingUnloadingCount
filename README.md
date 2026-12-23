@@ -13,6 +13,11 @@ The site computer owns the count. The dashboard, CSV export and Tamil/English as
 - Read-only assistant answers in English and Tamil
 - Camera health, dispatch open/close, and lane overlap checks
 - Admin RTSP registration that never returns the stream password
+- Event filters, evidence status, coverage history, direction correction, and manual replay comparison
+- Supervisor audit trail for reviews, exports, and camera changes
+- Cursor pagination, reason/camera/shift filters, operator flags, and keep-unresolved review
+- Close decisions, documented variance, supervisor sign-off, and agent Open report links
+- Clip expiry that keeps metadata and marks evidence unavailable
 
 The fixture detector used for replay is only for the synthetic development clip. It is not a site-validated bag model. No accuracy result is claimed.
 

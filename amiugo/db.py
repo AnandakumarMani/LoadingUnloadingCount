@@ -22,6 +22,25 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def _add_column(conn: sqlite3.Connection, table: str, column: str, declaration: str) -> None:
+    columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in columns:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    _add_column(conn, "runs", "manual_loaded", "INTEGER")
+    _add_column(conn, "runs", "manual_unloaded", "INTEGER")
+    _add_column(conn, "dispatches", "signed_off_utc", "TEXT")
+    _add_column(conn, "dispatches", "signed_off_by", "TEXT")
+    _add_column(conn, "dispatches", "documented_variance", "INTEGER")
+    _add_column(conn, "dispatches", "variance_reason", "TEXT")
+    _add_column(conn, "events", "flagged", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "events", "flag_reason", "TEXT")
+    _add_column(conn, "views", "view_name", "TEXT")
+    _add_column(conn, "views", "filters_json", "TEXT")
+
+
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(
@@ -64,7 +83,11 @@ def init_db() -> None:
                 status TEXT NOT NULL,
                 revision INTEGER NOT NULL,
                 illustrative INTEGER NOT NULL DEFAULT 0,
-                isolated INTEGER NOT NULL DEFAULT 0
+                isolated INTEGER NOT NULL DEFAULT 0,
+                signed_off_utc TEXT,
+                signed_off_by TEXT,
+                documented_variance INTEGER,
+                variance_reason TEXT
             );
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY,
@@ -92,6 +115,8 @@ def init_db() -> None:
                 effective_state TEXT NOT NULL,
                 effective_direction TEXT NOT NULL,
                 reason TEXT,
+                flagged INTEGER NOT NULL DEFAULT 0,
+                flag_reason TEXT,
                 UNIQUE (run_id, camera_id, track_key, crossing_seq)
             );
             CREATE TABLE IF NOT EXISTS reviews (
@@ -126,7 +151,9 @@ def init_db() -> None:
                 user_id TEXT NOT NULL,
                 job_id TEXT NOT NULL,
                 revision INTEGER NOT NULL,
-                expires_utc TEXT NOT NULL
+                expires_utc TEXT NOT NULL,
+                view_name TEXT,
+                filters_json TEXT
             );
             CREATE TABLE IF NOT EXISTS camera_sources (
                 camera_id TEXT PRIMARY KEY,
@@ -144,6 +171,7 @@ def init_db() -> None:
             );
             """
         )
+        _migrate(conn)
 
 
 def row_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:

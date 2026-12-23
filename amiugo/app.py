@@ -4,9 +4,11 @@ import csv
 import io
 import secrets
 import uuid
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -51,6 +53,8 @@ class AskBody(BaseModel):
 class ViewBody(BaseModel):
     job_id: str
     revision: int | None = None
+    view: str = "dispatch"
+    filters: dict[str, Any] | None = None
 
 
 class OpenDispatchBody(BaseModel):
@@ -63,8 +67,31 @@ class SourceBody(BaseModel):
     stream_url: str
 
 
+class FlagBody(BaseModel):
+    reason: str = Field(min_length=3)
+
+
+class VarianceBody(BaseModel):
+    reason: str = Field(min_length=3)
+    expected_revision: int
+
+
+class SignOffBody(BaseModel):
+    expected_revision: int
+
+
 def now_utc() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def shift_for(occurred_utc: str, time_zone: str = "Asia/Kolkata") -> str:
+    stamp = datetime.fromisoformat(str(occurred_utc).replace("Z", "+00:00"))
+    hour = stamp.astimezone(ZoneInfo(time_zone)).hour
+    if 6 <= hour < 14:
+        return "morning"
+    if 14 <= hour < 22:
+        return "afternoon"
+    return "night"
 
 
 def audit(actor: str | None, operation: str, resource: str, result: str) -> None:
@@ -94,7 +121,21 @@ def load_job(job_id: str, user: dict[str, Any]) -> dict[str, Any]:
 
 def job_events(job_id: str) -> list[dict[str, Any]]:
     with connect() as conn:
-        return rows(conn.execute("SELECT * FROM events WHERE job_id = ? ORDER BY occurred_utc, event_id", (job_id,)).fetchall())
+        events = rows(
+            conn.execute(
+                """
+                SELECT e.*, c.status AS evidence_status, c.expiry_utc AS evidence_expiry
+                FROM events e
+                LEFT JOIN clips c ON c.clip_id = e.clip_id OR c.event_id = e.event_id
+                WHERE e.job_id = ?
+                ORDER BY e.occurred_utc, e.event_id
+                """,
+                (job_id,),
+            ).fetchall()
+        )
+    for event in events:
+        event["evidence_status"] = event.get("evidence_status") or "missing"
+    return events
 
 
 def coverage_complete(job_id: str) -> bool:
@@ -116,6 +157,20 @@ def dispatch_summary(job_id: str, user: dict[str, Any], revision: int | None = N
     summary["closed_utc"] = job["closed_utc"]
     summary["job_status"] = job["status"]
     summary["isolated"] = bool(job["isolated"])
+    summary["signed_off_utc"] = job.get("signed_off_utc")
+    summary["signed_off_by"] = job.get("signed_off_by")
+    with connect() as conn:
+        run = row_dict(
+            conn.execute(
+                "SELECT manual_loaded, manual_unloaded FROM runs WHERE job_id = ? ORDER BY start_utc DESC",
+                (job_id,),
+            ).fetchone()
+        )
+    if run and run.get("manual_loaded") is not None:
+        summary["manual_loaded"] = run["manual_loaded"]
+        summary["manual_unloaded"] = run["manual_unloaded"]
+        summary["manual_net"] = run["manual_loaded"] - (run["manual_unloaded"] or 0)
+        summary["manual_difference"] = summary["net"] - summary["manual_net"]
     return summary
 
 
@@ -240,12 +295,72 @@ def close_dispatch(job_id: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Replay jobs are already isolated")
     if job["closed_utc"]:
         return dispatch_summary(job_id, user)
+    summary = dispatch_summary(job_id, user)
+    decision = summary["close_decision"]
     with connect() as conn:
         conn.execute(
-            "UPDATE dispatches SET closed_utc = ?, status = 'closed', revision = revision + 1 WHERE job_id = ?",
-            (now_utc(), job_id),
+            """
+            UPDATE dispatches
+            SET closed_utc = ?, status = ?, revision = revision + 1
+            WHERE job_id = ?
+            """,
+            (now_utc(), decision, job_id),
         )
-    audit(user["user_id"], "dispatch.close", job_id, "ok")
+    audit(user["user_id"], "dispatch.close", job_id, decision)
+    return dispatch_summary(job_id, user)
+
+
+@app.post("/v1/dispatches/{job_id}/variance")
+def document_variance(job_id: str, body: VarianceBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "supervisor"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    job = load_job(job_id, user)
+    if job["revision"] != body.expected_revision:
+        raise HTTPException(status_code=409, detail="Stale revision")
+    if not job["closed_utc"]:
+        raise HTTPException(status_code=422, detail="Close the dispatch before recording a variance")
+    summary = dispatch_summary(job_id, user)
+    if summary["close_decision"] != "difference":
+        raise HTTPException(status_code=422, detail="A documented variance is only for a closed count difference")
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE dispatches
+            SET documented_variance = ?, variance_reason = ?, revision = revision + 1
+            WHERE job_id = ?
+            """,
+            (summary["variance"], body.reason, job_id),
+        )
+    audit(user["user_id"], "dispatch.variance", job_id, "ok")
+    return dispatch_summary(job_id, user)
+
+
+@app.post("/v1/dispatches/{job_id}/sign-off")
+def sign_off_dispatch(job_id: str, body: SignOffBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "supervisor"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    job = load_job(job_id, user)
+    if job["revision"] != body.expected_revision:
+        raise HTTPException(status_code=409, detail="Stale revision")
+    if not job["closed_utc"]:
+        raise HTTPException(status_code=422, detail="Close the dispatch before sign-off")
+    summary = dispatch_summary(job_id, user)
+    if summary["close_decision"] == "incomplete":
+        raise HTTPException(status_code=422, detail="Pending reviews or incomplete coverage block sign-off")
+    if summary["close_decision"] == "difference" and job.get("documented_variance") is None:
+        raise HTTPException(status_code=422, detail="Record a documented variance before sign-off")
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE dispatches
+            SET signed_off_utc = ?, signed_off_by = ?, status = 'signed_off', revision = revision + 1
+            WHERE job_id = ?
+            """,
+            (now_utc(), user["user_id"], job_id),
+        )
+    audit(user["user_id"], "dispatch.signoff", job_id, "ok")
     return dispatch_summary(job_id, user)
 
 
@@ -288,6 +403,11 @@ def list_events(
     job_id: str,
     direction: str | None = None,
     state: str | None = None,
+    date: str | None = None,
+    reason: str | None = None,
+    camera_id: str | None = None,
+    shift: str | None = None,
+    flagged: bool | None = None,
     cursor: str | None = None,
 ) -> dict[str, Any]:
     user = current_user(request)
@@ -297,6 +417,18 @@ def list_events(
         events = [e for e in events if e["effective_direction"] == direction]
     if state:
         events = [e for e in events if e["effective_state"] == state]
+    if date:
+        events = [e for e in events if str(e["occurred_utc"]).startswith(date)]
+    if reason:
+        events = [e for e in events if (e.get("reason") or "crossing") == reason]
+    if camera_id:
+        events = [e for e in events if e["camera_id"] == camera_id]
+    if shift:
+        events = [e for e in events if shift_for(e["occurred_utc"]) == shift]
+    if flagged is True:
+        events = [e for e in events if e.get("flagged")]
+    if flagged is False:
+        events = [e for e in events if not e.get("flagged")]
     start = 0
     if cursor:
         ids = [e["event_id"] for e in events]
@@ -304,7 +436,104 @@ def list_events(
             start = ids.index(cursor) + 1
     page = events[start : start + 100]
     next_cursor = page[-1]["event_id"] if start + 100 < len(events) else None
-    return {"items": page, "next_cursor": next_cursor, "total": len(events)}
+    return {
+        "items": page,
+        "next_cursor": next_cursor,
+        "total": len(events),
+        "filters": {
+            "job_id": job_id,
+            "direction": direction,
+            "state": state,
+            "date": date,
+            "reason": reason,
+            "camera_id": camera_id,
+            "shift": shift,
+            "flagged": flagged,
+        },
+    }
+
+
+@app.get("/v1/events/{event_id}")
+def get_event(event_id: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    with connect() as conn:
+        event = row_dict(conn.execute("SELECT * FROM events WHERE event_id = ?", (event_id,)).fetchone())
+    if not event:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    load_job(event["job_id"], user)
+    events = job_events(event["job_id"])
+    current = next(item for item in events if item["event_id"] == event_id)
+    index = events.index(current)
+    with connect() as conn:
+        reviews = rows(
+            conn.execute(
+                "SELECT decision, corrected_direction, reason, actor_id, decided_utc, prior_revision FROM reviews WHERE event_id = ? ORDER BY decided_utc",
+                (event_id,),
+            ).fetchall()
+        )
+    clip = None
+    if current.get("clip_id"):
+        with connect() as conn:
+            clip = row_dict(conn.execute("SELECT clip_id, status, expiry_utc FROM clips WHERE clip_id = ?", (current["clip_id"],)).fetchone())
+        if clip and clip.get("expiry_utc") and clip["expiry_utc"] <= now_utc():
+            clip["status"] = "expired"
+    audit(user["user_id"], "event.read", event_id, "ok")
+    return {
+        "event": current,
+        "previous": events[index - 1] if index else None,
+        "next": events[index + 1] if index + 1 < len(events) else None,
+        "reviews": reviews,
+        "clip": clip,
+        "evidence_access": bool(user["evidence_grant"]),
+        "filters_kept": True,
+    }
+
+
+@app.post("/v1/events/{event_id}/flag")
+def flag_event(event_id: str, body: FlagBody, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "operator"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        event = row_dict(conn.execute("SELECT * FROM events WHERE event_id = ?", (event_id,)).fetchone())
+    if not event:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    load_job(event["job_id"], user)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE events SET flagged = 1, flag_reason = ? WHERE event_id = ?",
+            (body.reason, event_id),
+        )
+    audit(user["user_id"], "event.flag", event_id, "ok")
+    return get_event(event_id, request)
+
+
+@app.get("/v1/dispatches/{job_id}/coverage")
+def dispatch_coverage(job_id: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    load_job(job_id, user)
+    with connect() as conn:
+        items = rows(
+            conn.execute(
+                "SELECT coverage_id, start_utc, end_utc, reason, complete FROM coverage WHERE job_id = ? ORDER BY start_utc",
+                (job_id,),
+            ).fetchall()
+        )
+    return {"job_id": job_id, "items": items, "complete": coverage_complete(job_id)}
+
+
+@app.get("/v1/audit")
+def list_audit(request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "supervisor"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        items = rows(
+            conn.execute(
+                "SELECT actor, operation, resource, time_utc, result FROM audit ORDER BY id DESC LIMIT 50"
+            ).fetchall()
+        )
+    return {"items": items}
 
 
 @app.get("/v1/clips/{clip_id}")
@@ -321,8 +550,36 @@ def get_clip(clip_id: str, request: Request) -> dict[str, Any]:
     if not clip or not event:
         raise HTTPException(status_code=403, detail="Denied scope")
     load_job(event["job_id"], user)
-    audit(user["user_id"], "clip.read", clip_id, clip["status"])
-    return {"clip_id": clip_id, "status": clip["status"], "event_id": clip["event_id"]}
+    status = clip["status"]
+    if clip.get("expiry_utc") and clip["expiry_utc"] <= now_utc():
+        status = "expired"
+    if status in {"unavailable", "expired", "missing"}:
+        audit(user["user_id"], "clip.read", clip_id, status)
+        return {"clip_id": clip_id, "status": "unavailable" if status == "missing" else status, "event_id": clip["event_id"]}
+    audit(user["user_id"], "clip.read", clip_id, status)
+    return {"clip_id": clip_id, "status": status, "event_id": clip["event_id"]}
+
+
+@app.post("/v1/clips/{clip_id}/expire")
+def expire_clip(clip_id: str, request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Denied scope")
+    with connect() as conn:
+        clip = row_dict(conn.execute("SELECT * FROM clips WHERE clip_id = ?", (clip_id,)).fetchone())
+        event = None
+        if clip and clip["event_id"]:
+            event = row_dict(conn.execute("SELECT * FROM events WHERE event_id = ?", (clip["event_id"],)).fetchone())
+    if not clip or not event:
+        raise HTTPException(status_code=403, detail="Denied scope")
+    load_job(event["job_id"], user)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE clips SET status = 'expired', path = NULL, expiry_utc = ? WHERE clip_id = ?",
+            (now_utc(), clip_id),
+        )
+    audit(user["user_id"], "clip.expire", clip_id, "ok")
+    return {"clip_id": clip_id, "status": "expired", "event_id": clip["event_id"]}
 
 
 @app.post("/v1/reviews")
@@ -330,7 +587,7 @@ def review_event(body: ReviewBody, request: Request) -> dict[str, Any]:
     user = current_user(request)
     if not require_role(user, "supervisor"):
         raise HTTPException(status_code=403, detail="Denied scope")
-    if body.decision not in {"confirm", "reject", "correct"}:
+    if body.decision not in {"confirm", "reject", "correct", "unresolved"}:
         raise HTTPException(status_code=422, detail="Invalid filters")
     with connect() as conn:
         existing = row_dict(
@@ -356,6 +613,8 @@ def review_event(body: ReviewBody, request: Request) -> dict[str, Any]:
                 raise HTTPException(status_code=422, detail="Invalid filters")
             new_state = "confirmed"
             new_direction = body.corrected_direction
+        elif body.decision == "unresolved":
+            new_state = "pending"
         conn.execute(
             """
             UPDATE events SET effective_state = ?, effective_direction = ? WHERE event_id = ?
@@ -382,6 +641,15 @@ def review_event(body: ReviewBody, request: Request) -> dict[str, Any]:
             ),
         )
         conn.execute("UPDATE dispatches SET revision = revision + 1 WHERE job_id = ?", (job["job_id"],))
+        if job.get("signed_off_utc"):
+            conn.execute(
+                """
+                UPDATE dispatches
+                SET signed_off_utc = NULL, signed_off_by = NULL, closed_utc = NULL, status = 'open'
+                WHERE job_id = ?
+                """,
+                (job["job_id"],),
+            )
     audit(user["user_id"], "review.write", body.event_id, body.decision)
     return dispatch_summary(job["job_id"], user)
 
@@ -394,10 +662,28 @@ def create_view(body: ViewBody, request: Request) -> dict[str, Any]:
     expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     with connect() as conn:
         conn.execute(
-            "INSERT INTO views (view_id, user_id, job_id, revision, expires_utc) VALUES (?, ?, ?, ?, ?)",
-            (view_id, user["user_id"], body.job_id, summary["revision"], expires),
+            """
+            INSERT INTO views (view_id, user_id, job_id, revision, expires_utc, view_name, filters_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                view_id,
+                user["user_id"],
+                body.job_id,
+                summary["revision"],
+                expires,
+                body.view,
+                json.dumps(body.filters or {}),
+            ),
         )
-    return {"view_id": view_id, "job_id": body.job_id, "revision": summary["revision"], "expires_utc": expires}
+    return {
+        "view_id": view_id,
+        "job_id": body.job_id,
+        "revision": summary["revision"],
+        "expires_utc": expires,
+        "view": body.view,
+        "filters": body.filters or {},
+    }
 
 
 @app.get("/v1/views/{view_id}")
@@ -407,7 +693,16 @@ def redeem_view(view_id: str, request: Request) -> dict[str, Any]:
         view = row_dict(conn.execute("SELECT * FROM views WHERE view_id = ?", (view_id,)).fetchone())
     if not view or view["user_id"] != user["user_id"] or view["expires_utc"] <= now_utc():
         raise HTTPException(status_code=403, detail="Denied scope")
-    return dispatch_summary(view["job_id"], user)
+    summary = dispatch_summary(view["job_id"], user)
+    filters = json.loads(view["filters_json"] or "{}") if view.get("filters_json") else {}
+    return {
+        **summary,
+        "view_id": view_id,
+        "view": view.get("view_name") or "dispatch",
+        "filters": filters,
+        "stale": summary["revision"] != view["revision"],
+        "requested_revision": view["revision"],
+    }
 
 
 @app.get("/v1/dispatches/{job_id}/export.csv")
@@ -460,7 +755,15 @@ def ask_agent(body: AskBody, request: Request) -> dict[str, Any]:
             return answer_question(body.question, body.language, None, False)
         raise
     result = answer_question(body.question, body.language, summary, True)
-    view = create_view(ViewBody(job_id=job_id, revision=summary["revision"]), request)
+    view = create_view(
+        ViewBody(
+            job_id=job_id,
+            revision=summary["revision"],
+            view="dispatch",
+            filters={"job_id": job_id, "direction": None, "state": None},
+        ),
+        request,
+    )
     result["open_report"] = view
     return result
 
@@ -472,6 +775,8 @@ async def import_recording(
     start_time: str = Form(...),
     time_zone: str = Form("Asia/Kolkata"),
     dispatch_ref: str = Form("REPLAY"),
+    manual_loaded: int | None = Form(None),
+    manual_unloaded: int | None = Form(None),
 ) -> dict[str, Any]:
     user = current_user(request)
     if not require_role(user, "operator"):
@@ -514,10 +819,12 @@ async def import_recording(
         )
         conn.execute(
             """
-            INSERT INTO runs (run_id, job_id, camera_id, source_hash, source_name, start_utc, end_utc, isolated, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'complete')
+            INSERT INTO runs (
+                run_id, job_id, camera_id, source_hash, source_name, start_utc, end_utc,
+                isolated, status, manual_loaded, manual_unloaded
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'complete', ?, ?)
             """,
-            (run_id, job_id, CAMERA_ID, digest, file.filename, start_time, start_time),
+            (run_id, job_id, CAMERA_ID, digest, file.filename, start_time, start_time, manual_loaded, manual_unloaded),
         )
         conn.execute(
             """

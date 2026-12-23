@@ -102,8 +102,11 @@ input, select, textarea {
   background: var(--panel-2);
   border-radius: 16px;
   padding: 16px;
+  text-align: left;
+  color: inherit;
 }
-.metric b { display: block; font-size: 2rem; font-variant-numeric: tabular-nums; }
+button.metric { width: 100%; }
+.metric b { display: block; font-size: 1.55rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .metric span { color: var(--muted); }
 .banner {
   margin: 14px 0;
@@ -117,12 +120,13 @@ input, select, textarea {
 .event-list { display: grid; gap: 8px; max-height: 420px; overflow: auto; }
 .event {
   display: grid;
-  grid-template-columns: 90px 1fr auto;
+  grid-template-columns: 90px 1fr;
   gap: 8px;
   padding: 10px;
   border-radius: 12px;
   background: #121914;
 }
+.event .row { grid-column: 1 / -1; }
 .tag { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
 .tag.load { color: var(--load); }
 .tag.unload { color: var(--unload); }
@@ -139,6 +143,20 @@ input, select, textarea {
 .note { font-size: 0.88rem; color: var(--muted); }
 .job-switch { margin-top: 12px; }
 .job-switch button.active { border-color: var(--saffron); color: var(--saffron); }
+.filters { margin-bottom: 10px; }
+.filters label { min-width: 140px; }
+.linkish {
+  background: transparent;
+  color: var(--ink);
+  padding: 0;
+  font-weight: 650;
+}
+.detail {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #121914;
+}
 
 @media (max-width: 960px) {
   .layout, .metrics { grid-template-columns: 1fr; }

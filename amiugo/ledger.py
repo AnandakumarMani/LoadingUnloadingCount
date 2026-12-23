@@ -49,4 +49,16 @@ def summarize_dispatch(job: dict[str, Any], events: list[dict[str, Any]], covera
         "site_id": job["site_id"],
         "lane_id": job["lane_id"],
         "camera_id": job["camera_id"],
+        "signed_off": bool(job.get("signed_off_utc")),
+        "documented_variance": job.get("documented_variance"),
+        "variance_reason": job.get("variance_reason"),
+        "close_decision": close_decision(coverage_complete, pending, variance),
     }
+
+
+def close_decision(coverage_complete: bool, pending: int, variance: int | None) -> str:
+    if not coverage_complete or pending:
+        return "incomplete"
+    if variance not in (None, 0):
+        return "difference"
+    return "ready_for_signoff"
