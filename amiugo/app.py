@@ -20,6 +20,28 @@ from amiugo.analytics import build_analytics
 from amiugo.auth import authenticate, create_session, require_role, user_from_token
 from amiugo import db
 from amiugo.camera import get_camera, refresh_health, save_source
+from amiugo.countjobs import (
+    add_camera,
+    camera_events,
+    camera_preview_path,
+    camera_snapshot_path,
+    create_job,
+    delete_camera,
+    get_job,
+    job_events as count_job_event_rows,
+    job_file,
+    list_cameras,
+    list_jobs,
+    model_status,
+    request_cancel,
+    save_upload,
+    start_runtime,
+    stop_runtime,
+    update_camera,
+    upload_preview_path,
+)
+from amiugo.countpipe import CountError
+from amiugo.linegeom import LineError, line_from_dict
 from amiugo.db import connect, row_dict, rows
 from amiugo.ledger import summarize_dispatch
 from amiugo.media import MediaError, analyze_fixture_clip, preview_frame, probe_media, sha256_file
@@ -192,6 +214,12 @@ def dispatch_analytics(job_id: str, user: dict[str, Any]) -> dict[str, Any]:
 @app.on_event("startup")
 def startup() -> None:
     seed_if_empty()
+    start_runtime()
+
+
+@app.on_event("shutdown")
+def shutdown() -> None:
+    stop_runtime()
 
 
 @app.get("/health/ready")
@@ -807,6 +835,240 @@ async def test_counting(
             else None
         ),
     }
+
+
+class CountLineBody(BaseModel):
+    ax: float = Field(ge=0, le=1)
+    ay: float = Field(ge=0, le=1)
+    bx: float = Field(ge=0, le=1)
+    by: float = Field(ge=0, le=1)
+    direction: str = Field("positive", pattern="^(positive|negative|both)$")
+
+
+class CountJobBody(BaseModel):
+    upload_id: str
+    line: CountLineBody
+    annotate: bool = True
+
+
+class LiveCameraBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    url: str = Field(min_length=8, max_length=500)
+    line: CountLineBody | None = None
+    enabled: bool = True
+
+
+class LiveCameraPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=80)
+    url: str | None = Field(None, min_length=8, max_length=500)
+    line: CountLineBody | None = None
+    enabled: bool | None = None
+
+
+def _count_error(exc: Exception) -> HTTPException:
+    message = str(exc)
+    status = 404 if "not found" in message.lower() or "not available" in message.lower() or "no frame" in message.lower() else 422
+    return HTTPException(status_code=status, detail=message)
+
+
+def _require_count_write(request: Request) -> dict[str, Any]:
+    user = current_user(request)
+    if not require_role(user, "operator"):
+        raise HTTPException(status_code=403, detail="Denied scope")
+    return user
+
+
+@app.get("/v1/count/model")
+def count_model(request: Request) -> dict[str, Any]:
+    current_user(request)
+    return model_status()
+
+
+@app.post("/v1/count/uploads")
+async def count_upload(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+    user = _require_count_write(request)
+    try:
+        saved = save_upload(await file.read(), file.filename or "video.mp4")
+    except CountError as exc:
+        raise _count_error(exc) from exc
+    audit(user["user_id"], "count.upload", saved["upload_id"], "ok")
+    return saved
+
+
+@app.get("/v1/count/uploads/{upload_id}/preview.jpg")
+def count_upload_preview(upload_id: str, request: Request) -> FileResponse:
+    current_user(request)
+    try:
+        path = upload_preview_path(upload_id)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@app.post("/v1/count/jobs")
+def count_submit(body: CountJobBody, request: Request) -> dict[str, Any]:
+    user = _require_count_write(request)
+    try:
+        job = create_job(body.upload_id, line_from_dict(body.line.model_dump()), body.annotate)
+    except (CountError, LineError) as exc:
+        raise _count_error(exc) from exc
+    audit(user["user_id"], "count.job", job["job_id"], "ok")
+    return job
+
+
+@app.get("/v1/count/jobs")
+def count_jobs(request: Request) -> list[dict[str, Any]]:
+    current_user(request)
+    return list_jobs()
+
+
+@app.get("/v1/count/jobs/{job_id}")
+def count_job(job_id: str, request: Request) -> dict[str, Any]:
+    current_user(request)
+    try:
+        return get_job(job_id)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+
+
+@app.post("/v1/count/jobs/{job_id}/cancel")
+def count_cancel(job_id: str, request: Request) -> dict[str, Any]:
+    user = _require_count_write(request)
+    try:
+        job = request_cancel(job_id)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+    audit(user["user_id"], "count.cancel", job_id, "ok")
+    return job
+
+
+@app.get("/v1/count/jobs/{job_id}/events")
+def count_job_events(job_id: str, request: Request) -> list[dict[str, Any]]:
+    current_user(request)
+    try:
+        return count_job_event_rows(job_id)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+
+
+@app.get("/v1/count/jobs/{job_id}/files/{name:path}")
+def count_job_file(job_id: str, name: str, request: Request) -> FileResponse:
+    current_user(request)
+    try:
+        path = job_file(job_id, name)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+    media = {".mp4": "video/mp4", ".csv": "text/csv", ".json": "application/json", ".jpg": "image/jpeg"}
+    return FileResponse(path, media_type=media.get(path.suffix, "application/octet-stream"))
+
+
+@app.get("/v1/count/cameras")
+def count_cameras(request: Request) -> list[dict[str, Any]]:
+    current_user(request)
+    return list_cameras()
+
+
+@app.post("/v1/count/cameras")
+def count_add_camera(body: LiveCameraBody, request: Request) -> dict[str, Any]:
+    user = _require_count_write(request)
+    try:
+        line = line_from_dict(body.line.model_dump()) if body.line else None
+        camera = add_camera(body.name, body.url, line, body.enabled)
+    except (CountError, LineError) as exc:
+        raise _count_error(exc) from exc
+    audit(user["user_id"], "count.camera.add", camera["camera_id"], "ok")
+    return camera
+
+
+@app.patch("/v1/count/cameras/{camera_id}")
+def count_patch_camera(camera_id: str, body: LiveCameraPatch, request: Request) -> dict[str, Any]:
+    user = _require_count_write(request)
+    fields: dict[str, Any] = {}
+    if body.name is not None:
+        fields["name"] = body.name
+    if body.url is not None:
+        fields["url"] = body.url
+    if body.line is not None:
+        fields["line"] = line_from_dict(body.line.model_dump())
+    if body.enabled is not None:
+        fields["enabled"] = body.enabled
+    try:
+        camera = update_camera(camera_id, **fields)
+    except (CountError, LineError) as exc:
+        raise _count_error(exc) from exc
+    audit(user["user_id"], "count.camera.update", camera_id, "ok")
+    return camera
+
+
+@app.delete("/v1/count/cameras/{camera_id}")
+def count_delete_camera(camera_id: str, request: Request) -> dict[str, str]:
+    user = _require_count_write(request)
+    try:
+        delete_camera(camera_id)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+    audit(user["user_id"], "count.camera.delete", camera_id, "ok")
+    return {"ok": "deleted"}
+
+
+@app.get("/v1/count/cameras/{camera_id}/preview.jpg")
+def count_camera_preview(camera_id: str, request: Request) -> FileResponse:
+    current_user(request)
+    try:
+        path = camera_preview_path(camera_id)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/v1/count/cameras/{camera_id}/live.mjpeg")
+async def count_camera_live(camera_id: str, request: Request) -> StreamingResponse:
+    current_user(request)
+
+    async def frames():
+        import asyncio
+
+        last = 0.0
+        for _ in range(300):
+            if await request.is_disconnected():
+                break
+            try:
+                path = camera_preview_path(camera_id)
+                mtime = path.stat().st_mtime
+                if mtime != last:
+                    last = mtime
+                    data = path.read_bytes()
+                    yield (
+                        b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                        + str(len(data)).encode()
+                        + b"\r\n\r\n"
+                        + data
+                        + b"\r\n"
+                    )
+            except CountError:
+                pass
+            await asyncio.sleep(0.2)
+
+    return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.get("/v1/count/cameras/{camera_id}/events")
+def count_camera_events(camera_id: str, request: Request) -> list[dict[str, Any]]:
+    current_user(request)
+    try:
+        return camera_events(camera_id)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+
+
+@app.get("/v1/count/cameras/{camera_id}/snapshots/{name}")
+def count_camera_snapshot(camera_id: str, name: str, request: Request) -> FileResponse:
+    current_user(request)
+    try:
+        path = camera_snapshot_path(camera_id, name)
+    except CountError as exc:
+        raise _count_error(exc) from exc
+    return FileResponse(path, media_type="image/jpeg")
 
 
 @app.get("/")

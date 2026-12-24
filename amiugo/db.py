@@ -151,6 +151,57 @@ def init_db() -> None:
                 reference_json TEXT,
                 updated_utc TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS count_uploads (
+                upload_id TEXT PRIMARY KEY,
+                filename TEXT NOT NULL,
+                path TEXT NOT NULL,
+                width INTEGER NOT NULL,
+                height INTEGER NOT NULL,
+                fps REAL NOT NULL,
+                frames INTEGER NOT NULL,
+                duration_s REAL NOT NULL,
+                created_utc TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS count_jobs (
+                job_id TEXT PRIMARY KEY,
+                upload_id TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                line_json TEXT NOT NULL,
+                annotate INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                progress REAL NOT NULL DEFAULT 0,
+                count INTEGER NOT NULL DEFAULT 0,
+                detector TEXT,
+                error TEXT,
+                summary_json TEXT,
+                cancel_requested INTEGER NOT NULL DEFAULT 0,
+                created_utc TEXT NOT NULL,
+                started_utc TEXT,
+                finished_utc TEXT
+            );
+            CREATE TABLE IF NOT EXISTS live_cameras (
+                camera_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                line_json TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                state TEXT NOT NULL,
+                status TEXT NOT NULL,
+                count_total INTEGER NOT NULL DEFAULT 0,
+                detector TEXT,
+                updated_utc TEXT
+            );
+            CREATE TABLE IF NOT EXISTS live_events (
+                event_id TEXT PRIMARY KEY,
+                camera_id TEXT NOT NULL,
+                seq INTEGER NOT NULL,
+                track_id INTEGER NOT NULL,
+                t_s REAL NOT NULL,
+                direction TEXT NOT NULL,
+                confidence REAL NOT NULL,
+                snapshot TEXT,
+                occurred_utc TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS motion_reports (
                 job_id TEXT PRIMARY KEY,
                 observation_count INTEGER NOT NULL,
