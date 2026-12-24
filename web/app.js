@@ -25,6 +25,26 @@ const state = {
     statusKind: "",
     saved: false,
   },
+  view: "dispatch",
+  count: {
+    model: null,
+    upload: null,
+    preview: "",
+    points: [],
+    flip: false,
+    both: false,
+    job: null,
+    events: [],
+    status: "",
+    history: [],
+    cameras: [],
+    cameraId: "",
+    cameraPoints: [],
+    cameraFlip: false,
+    cameraBoth: false,
+    cameraEvents: [],
+    cameraStatus: "",
+  },
 };
 
 const copy = {
@@ -80,7 +100,37 @@ const copy = {
     objectName: "Object name",
     warehouseLine: "Warehouse line",
     truckLine: "Truck line",
-    liveCountingOff: "Live camera counting is not running in this pilot. Use recorded footage to configure and test.",
+    liveCountingOff: "The bay camera channel is separate from the live counting cameras.",
+    tabDispatch: "Dispatch",
+    tabCount: "Count a video",
+    tabLive: "Live cameras",
+    tabHistory: "History",
+    countTitle: "Count a video",
+    countHelp: "Upload a recording, click two points to draw the counting line, set the direction, then start counting. These counts stay out of the dispatch ledger.",
+    drawLine: "Click two points on the frame to draw the counting line.",
+    flipArrow: "Flip arrow",
+    bothWays: "Count both directions",
+    startCount: "Start counting",
+    cancelCount: "Cancel",
+    countResult: "Counted bags",
+    downloadCsv: "Download CSV",
+    downloadJson: "Download JSON",
+    annotatedVideo: "Annotated video",
+    snapshots: "Counted bag snapshots",
+    historyTitle: "Counting history",
+    historyEmpty: "No counting jobs yet.",
+    liveTitle: "Live cameras",
+    liveHelp: "Add an RTSP or HTTP camera, wait for a picture, draw the counting line, and save it. The live count updates as bags cross that line.",
+    cameraName: "Camera name",
+    cameraUrl: "Camera URL",
+    addCamera: "Add camera",
+    saveLine: "Save counting line",
+    removeCamera: "Remove camera",
+    noCameras: "No live cameras yet.",
+    modelReady: "Bag detector ready",
+    modelMissing: "Bag detector weights are not loaded",
+    waitingFrame: "Waiting for a camera picture.",
+    openHistory: "Open",
     openPreview: "Open preview",
     clearSelection: "Clear selection",
     chosenFile: "Selected recording",
@@ -175,7 +225,37 @@ const copy = {
     objectName: "பொருளின் பெயர்",
     warehouseLine: "கிடங்கு கோடு",
     truckLine: "லாரி கோடு",
-    liveCountingOff: "இந்த முன்னோட்டத்தில் நேரடி கேமரா எண்ணிக்கை இயங்கவில்லை. அமைக்கவும் சோதிக்கவும் பதிவு செய்யப்பட்ட காணொளியைப் பயன்படுத்தவும்.",
+    liveCountingOff: "விரிகுடா கேமரா சேனல் நேரடி எண்ணிக்கை கேமராக்களிலிருந்து தனியானது.",
+    tabDispatch: "அனுப்பீடு",
+    tabCount: "காணொளியை எண்ணு",
+    tabLive: "நேரடி கேமராக்கள்",
+    tabHistory: "வரலாறு",
+    countTitle: "காணொளியை எண்ணு",
+    countHelp: "பதிவைப் பதிவேற்றி, இரண்டு புள்ளிகளைச் சொடுக்கி எண்ணிக்கைக் கோட்டை வரைந்து, திசையை அமைத்து, எண்ணத் தொடங்குங்கள். இந்த எண்ணிக்கை அனுப்பீட்டு பேரேட்டை மாற்றாது.",
+    drawLine: "எண்ணிக்கைக் கோட்டை வரைய சட்டத்தில் இரண்டு புள்ளிகளைச் சொடுக்கவும்.",
+    flipArrow: "அம்பைத் திருப்பு",
+    bothWays: "இரு திசைகளிலும் எண்ணு",
+    startCount: "எண்ணத் தொடங்கு",
+    cancelCount: "ரத்து செய்",
+    countResult: "எண்ணப்பட்ட மூட்டைகள்",
+    downloadCsv: "CSV பதிவிறக்கு",
+    downloadJson: "JSON பதிவிறக்கு",
+    annotatedVideo: "குறிக்கப்பட்ட காணொளி",
+    snapshots: "எண்ணப்பட்ட மூட்டைப் படங்கள்",
+    historyTitle: "எண்ணிக்கை வரலாறு",
+    historyEmpty: "இன்னும் எண்ணிக்கை வேலைகள் இல்லை.",
+    liveTitle: "நேரடி கேமராக்கள்",
+    liveHelp: "RTSP அல்லது HTTP கேமராவைச் சேர்த்து, படம் வரும் வரை காத்திருந்து, எண்ணிக்கைக் கோட்டை வரைந்து சேமிக்கவும். மூட்டைகள் அந்தக் கோட்டைக் கடக்கும்போது நேரடி எண்ணிக்கை மாறும்.",
+    cameraName: "கேமரா பெயர்",
+    cameraUrl: "கேமரா முகவரி",
+    addCamera: "கேமராவைச் சேர்",
+    saveLine: "எண்ணிக்கைக் கோட்டைச் சேமி",
+    removeCamera: "கேமராவை நீக்கு",
+    noCameras: "இன்னும் நேரடி கேமராக்கள் இல்லை.",
+    modelReady: "மூட்டை கண்டறிவி தயார்",
+    modelMissing: "மூட்டை கண்டறிவி எடைகள் ஏற்றப்படவில்லை",
+    waitingFrame: "கேமரா படத்திற்காக காத்திருக்கிறது.",
+    openHistory: "திற",
     openPreview: "முன்னோட்டத்தைத் திற",
     clearSelection: "தேர்வை அழி",
     chosenFile: "தேர்ந்தெடுத்த பதிவு",
@@ -274,6 +354,26 @@ function resetSession() {
     statusKind: "",
     saved: false,
   };
+  state.view = "dispatch";
+  state.count = {
+    model: null,
+    upload: null,
+    preview: "",
+    points: [],
+    flip: false,
+    both: false,
+    job: null,
+    events: [],
+    status: "",
+    history: [],
+    cameras: [],
+    cameraId: "",
+    cameraPoints: [],
+    cameraFlip: false,
+    cameraBoth: false,
+    cameraEvents: [],
+    cameraStatus: "",
+  };
 }
 
 function setupStatusText() {
@@ -318,6 +418,7 @@ async function loadJob(jobId) {
     state.setup.reference = config.reference;
     state.setup.saved = Boolean(config.saved);
   }
+  await refreshCountView();
 }
 
 function render() {
@@ -362,7 +463,14 @@ function render() {
           <button class="secondary" id="logout-btn">${t("logout")}</button>
         </div>
       </header>
-      <main class="layout">
+      <nav class="tabs">
+        <button class="secondary ${state.view === "dispatch" ? "active" : ""}" data-view="dispatch">${t("tabDispatch")}</button>
+        <button class="secondary ${state.view === "count" ? "active" : ""}" data-view="count">${t("tabCount")}</button>
+        <button class="secondary ${state.view === "live" ? "active" : ""}" data-view="live">${t("tabLive")}</button>
+        <button class="secondary ${state.view === "history" ? "active" : ""}" data-view="history">${t("tabHistory")}</button>
+      </nav>
+      ${state.view === "dispatch" ? `<main class="layout">` : `<main class="count-layout">${countView()}</main>`}
+      ${state.view === "dispatch" ? `
         <section>
           <div class="panel">
             <div class="row" style="justify-content:space-between;align-items:center">
@@ -493,9 +601,16 @@ function render() {
               : ""
           }
         </aside>
-      </main>
+      </main>` : ""}
     </div>`;
 
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    button.onclick = async () => {
+      state.view = button.dataset.view;
+      await refreshCountView();
+      render();
+    };
+  });
   document.getElementById("lang-btn").onclick = () => {
     state.language = state.language === "en" ? "ta" : "en";
     state.answer = null;
@@ -507,9 +622,12 @@ function render() {
     resetSession();
     render();
   };
-  document.getElementById("ask-btn").onclick = onAsk;
-  document.getElementById("ask-count").onclick = () => askPreset(`${t("bagCountQuestion")} ${state.jobId}?`);
-  document.getElementById("ask-motion").onclick = () => askPreset(`${t("motionQuestion")} ${state.jobId}`);
+  const askBtn = document.getElementById("ask-btn");
+  if (askBtn) askBtn.onclick = onAsk;
+  const askCount = document.getElementById("ask-count");
+  if (askCount) askCount.onclick = () => askPreset(`${t("bagCountQuestion")} ${state.jobId}?`);
+  const askMotion = document.getElementById("ask-motion");
+  if (askMotion) askMotion.onclick = () => askPreset(`${t("motionQuestion")} ${state.jobId}`);
   const importForm = document.getElementById("import-form");
   if (importForm) importForm.onsubmit = onImport;
   document.querySelectorAll("[data-job]").forEach((button) => {
@@ -579,6 +697,7 @@ function render() {
     button.onclick = () => onReview(button.dataset.reject, "reject");
   });
   bindSetup();
+  bindCountView();
 }
 
 function setupPanel() {
@@ -949,6 +1068,442 @@ async function onImport(event) {
   } catch (error) {
     status.textContent = error.message;
   }
+}
+
+function formatWhen(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(state.language === "ta" ? "ta-IN" : "en-IN", { timeZone: "Asia/Kolkata" });
+}
+
+function lineValue(points, flip, both) {
+  const [[ax, ay], [bx, by]] = points;
+  const round = (value) => Math.round(value * 10000) / 10000;
+  return {
+    ax: round(ax),
+    ay: round(ay),
+    bx: round(bx),
+    by: round(by),
+    direction: both ? "both" : flip ? "negative" : "positive",
+  };
+}
+
+function lineReady(points) {
+  if (points.length !== 2) return false;
+  const [[ax, ay], [bx, by]] = points;
+  return Math.hypot(bx - ax, by - ay) >= 0.02;
+}
+
+function countView() {
+  if (state.view === "count") return countVideoPanel();
+  if (state.view === "live") return liveCameraPanel();
+  return historyPanel();
+}
+
+function modelNote() {
+  const model = state.count.model;
+  if (!model) return "";
+  return `<p class="note">${model.ready ? t("modelReady") : t("modelMissing")}${model.detector ? ` · ${model.detector}` : ""}. ${model.note}</p>`;
+}
+
+function countVideoPanel() {
+  const job = state.count.job;
+  const result = job && job.status === "succeeded"
+    ? `<div class="metrics analytics-metrics"><div class="metric"><b>${job.count}</b><span>${t("countResult")}</span></div></div>
+       <p class="note">${job.detector || ""}</p>
+       <div class="row">
+         <a href="${job.files.events_csv}">${t("downloadCsv")}</a>
+         <a href="${job.files.report_json}">${t("downloadJson")}</a>
+       </div>
+       ${job.files.annotated_video ? `<p>${t("annotatedVideo")}</p><video class="count-video" controls src="${job.files.annotated_video}"></video>` : ""}
+       <h2>${t("snapshots")}</h2>
+       <div class="snap-grid">${state.count.events.map((event) => `<img src="${event.snapshot_url}" alt="bag ${event.seq}" />`).join("")}</div>`
+    : "";
+  return `
+    <section class="panel">
+      <h2>${t("countTitle")}</h2>
+      <p class="note">${t("countHelp")}</p>
+      ${modelNote()}
+      <form id="count-upload-form" class="stack">
+        <label>${t("recording")}<input type="file" id="count-file" accept=".mp4,.avi,.mov" required /></label>
+        <button type="submit">${t("openPreview")}</button>
+      </form>
+      ${state.count.preview ? `<p class="note">${t("drawLine")}</p>
+        <div class="setup-stage line-stage">
+          <img id="count-preview" src="${state.count.preview}" alt="" />
+          <canvas id="count-canvas"></canvas>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="secondary" id="count-flip">${t("flipArrow")}</button>
+          <label class="check"><input id="count-both" type="checkbox" ${state.count.both ? "checked" : ""} /> ${t("bothWays")}</label>
+          <button id="count-start" ${canConfigure() ? "" : "disabled"}>${t("startCount")}</button>
+          ${job && (job.status === "queued" || job.status === "running") ? `<button class="secondary" id="count-cancel">${t("cancelCount")}</button>` : ""}
+        </div>` : ""}
+      <p class="note" id="count-status">${state.count.status}</p>
+      ${job ? `<p class="note">${job.status} · ${Math.round((job.progress || 0) * 100)}% · ${job.count}</p>` : ""}
+      ${result}
+    </section>`;
+}
+
+function liveCameraPanel() {
+  const selected = state.count.cameras.find((camera) => camera.camera_id === state.count.cameraId);
+  return `
+    <section class="panel">
+      <h2>${t("liveTitle")}</h2>
+      <p class="note">${t("liveHelp")}</p>
+      ${modelNote()}
+      ${canConfigure() ? `<form id="camera-form" class="stack">
+        <label>${t("cameraName")}<input name="name" required /></label>
+        <label>${t("cameraUrl")}<input name="url" placeholder="rtsp:// or http://" required /></label>
+        <button type="submit">${t("addCamera")}</button>
+      </form>` : ""}
+      ${state.count.cameraStatus ? `<p class="note" id="camera-status">${state.count.cameraStatus}</p>` : `<p class="note" id="camera-status" hidden></p>`}
+      <div class="row job-switch">
+        ${state.count.cameras.map((camera) => `<button class="secondary ${camera.camera_id === state.count.cameraId ? "active" : ""}" data-camera="${camera.camera_id}">${camera.name}</button>`).join("")}
+      </div>
+      ${state.count.cameras.length ? "" : `<p class="note">${t("noCameras")}</p>`}
+      ${selected ? `<div class="metrics analytics-metrics" style="margin-top:12px">
+          <div class="metric"><b>${selected.count_total}</b><span>${t("countResult")}</span></div>
+          <div class="metric"><b>${selected.state}</b><span>${selected.status}</span></div>
+        </div>
+        <p class="note">${selected.url}${selected.detector ? ` · ${selected.detector}` : ""}</p>
+        <div class="setup-stage line-stage">
+          <img id="camera-preview" src="${selected.preview_url}?t=${Date.now()}" alt="" />
+          <canvas id="camera-canvas"></canvas>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="secondary" id="camera-flip">${t("flipArrow")}</button>
+          <label class="check"><input id="camera-both" type="checkbox" ${state.count.cameraBoth ? "checked" : ""} /> ${t("bothWays")}</label>
+          ${canConfigure() ? `<button id="camera-save-line">${t("saveLine")}</button><button class="secondary" id="camera-remove">${t("removeCamera")}</button>` : ""}
+        </div>
+        <div class="snap-grid">${state.count.cameraEvents.map((event) => event.snapshot_url ? `<img src="${event.snapshot_url}" alt="bag ${event.seq}" />` : "").join("")}</div>` : ""}
+    </section>`;
+}
+
+function historyPanel() {
+  const rows = state.count.history;
+  return `
+    <section class="panel">
+      <h2>${t("historyTitle")}</h2>
+      ${rows.length ? rows.map((job) => `<div class="event">
+        <span>${job.filename}</span>
+        <span>${job.status} · ${job.count} · ${formatWhen(job.finished_utc || job.created_utc)}</span>
+        <button class="secondary" data-open-job="${job.job_id}">${t("openHistory")}</button>
+      </div>`).join("") : `<p class="note">${t("historyEmpty")}</p>`}
+    </section>`;
+}
+
+async function refreshCountView() {
+  if (!state.user) return;
+  state.count.model = await api("/v1/count/model");
+  state.count.history = await api("/v1/count/jobs");
+  state.count.cameras = await api("/v1/count/cameras");
+  if (state.count.cameraId) {
+    try {
+      state.count.cameraEvents = await api(`/v1/count/cameras/${state.count.cameraId}/events`);
+    } catch {
+      state.count.cameraEvents = [];
+    }
+  }
+}
+
+function drawLineCanvas(canvas, image, points, flip, both) {
+  if (!canvas || !image) return;
+  const width = image.clientWidth;
+  const height = image.clientHeight;
+  canvas.width = width;
+  canvas.height = height;
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
+  const point = (item) => [item[0] * width, item[1] * height];
+  for (const item of points) {
+    const [x, y] = point(item);
+    ctx.fillStyle = "#e11d48";
+    ctx.beginPath();
+    ctx.arc(x, y, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (points.length !== 2) return;
+  const [ax, ay] = point(points[0]);
+  const [bx, by] = point(points[1]);
+  ctx.strokeStyle = "#e11d48";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(bx, by);
+  ctx.stroke();
+  const mx = (ax + bx) / 2;
+  const my = (ay + by) / 2;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length = Math.hypot(dx, dy) || 1;
+  const nx = -dy / length;
+  const ny = dx / length;
+  const arrow = (sx, sy) => {
+    ctx.strokeStyle = "#fde047";
+    ctx.fillStyle = "#fde047";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.lineTo(mx + sx * 42, my + sy * 42);
+    ctx.stroke();
+  };
+  if (both || !flip) arrow(nx, ny);
+  if (both || flip) arrow(-nx, -ny);
+}
+
+function bindLineCanvas(canvas, image, getPoints, setPoints, flip, both) {
+  if (!canvas || !image) return;
+  const redraw = () => drawLineCanvas(canvas, image, getPoints(), flip(), both());
+  image.onload = redraw;
+  redraw();
+  canvas.onclick = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const points = getPoints();
+    if (points.length >= 2) points.length = 0;
+    points.push([
+      Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+      Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
+    ]);
+    setPoints(points);
+    redraw();
+  };
+}
+
+function bindCountView() {
+  const uploadForm = document.getElementById("count-upload-form");
+  if (uploadForm) {
+    uploadForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const file = document.getElementById("count-file").files[0];
+      const body = new FormData();
+      body.append("file", file);
+      try {
+        state.count.upload = await api("/v1/count/uploads", { method: "POST", body });
+        state.count.preview = state.count.upload.preview_url;
+        state.count.points = [];
+        state.count.job = null;
+        state.count.events = [];
+        state.count.status = "";
+        render();
+      } catch (error) {
+        state.count.status = error.message;
+        render();
+      }
+    };
+  }
+  bindLineCanvas(
+    document.getElementById("count-canvas"),
+    document.getElementById("count-preview"),
+    () => state.count.points,
+    (points) => {
+      state.count.points = points;
+    },
+    () => state.count.flip,
+    () => state.count.both,
+  );
+  const flip = document.getElementById("count-flip");
+  if (flip) flip.onclick = () => {
+    state.count.flip = !state.count.flip;
+    state.count.both = false;
+    render();
+  };
+  const both = document.getElementById("count-both");
+  if (both) both.onchange = () => {
+    state.count.both = both.checked;
+    render();
+  };
+  const start = document.getElementById("count-start");
+  if (start) start.onclick = onStartCount;
+  const cancel = document.getElementById("count-cancel");
+  if (cancel) cancel.onclick = onCancelCount;
+  const cameraForm = document.getElementById("camera-form");
+  if (cameraForm) {
+    cameraForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const form = new FormData(cameraForm);
+      try {
+        const camera = await api("/v1/count/cameras", {
+          method: "POST",
+          body: JSON.stringify({ name: form.get("name"), url: form.get("url") }),
+        });
+        state.count.cameraId = camera.camera_id;
+        state.count.cameraStatus = "";
+        await refreshCountView();
+        render();
+      } catch (error) {
+        state.count.cameraStatus = error.message;
+        render();
+      }
+    };
+  }
+  document.querySelectorAll("[data-camera]").forEach((button) => {
+    button.onclick = async () => {
+      state.count.cameraId = button.dataset.camera;
+      const camera = state.count.cameras.find((item) => item.camera_id === state.count.cameraId);
+      if (camera && camera.line) {
+        state.count.cameraPoints = [[camera.line.ax, camera.line.ay], [camera.line.bx, camera.line.by]];
+        state.count.cameraBoth = camera.line.direction === "both";
+        state.count.cameraFlip = camera.line.direction === "negative";
+      }
+      await refreshCountView();
+      render();
+    };
+  });
+  const preview = document.getElementById("camera-preview");
+  if (preview) {
+    preview.onerror = () => {
+      state.count.cameraStatus = t("waitingFrame");
+    };
+  }
+  bindLineCanvas(
+    document.getElementById("camera-canvas"),
+    preview,
+    () => state.count.cameraPoints,
+    (points) => {
+      state.count.cameraPoints = points;
+    },
+    () => state.count.cameraFlip,
+    () => state.count.cameraBoth,
+  );
+  const cameraFlip = document.getElementById("camera-flip");
+  if (cameraFlip) cameraFlip.onclick = () => {
+    state.count.cameraFlip = !state.count.cameraFlip;
+    state.count.cameraBoth = false;
+    render();
+  };
+  const cameraBoth = document.getElementById("camera-both");
+  if (cameraBoth) cameraBoth.onchange = () => {
+    state.count.cameraBoth = cameraBoth.checked;
+    render();
+  };
+  const saveLine = document.getElementById("camera-save-line");
+  if (saveLine) saveLine.onclick = async () => {
+    if (!lineReady(state.count.cameraPoints)) {
+      state.count.cameraStatus = t("drawLine");
+      render();
+      return;
+    }
+    try {
+      await api(`/v1/count/cameras/${state.count.cameraId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ line: lineValue(state.count.cameraPoints, state.count.cameraFlip, state.count.cameraBoth) }),
+      });
+      state.count.cameraStatus = "";
+      await refreshCountView();
+      render();
+    } catch (error) {
+      state.count.cameraStatus = error.message;
+      render();
+    }
+  };
+  const remove = document.getElementById("camera-remove");
+  if (remove) remove.onclick = async () => {
+    await api(`/v1/count/cameras/${state.count.cameraId}`, { method: "DELETE" });
+    state.count.cameraId = "";
+    await refreshCountView();
+    render();
+  };
+  document.querySelectorAll("[data-open-job]").forEach((button) => {
+    button.onclick = async () => {
+      state.count.job = await api(`/v1/count/jobs/${button.dataset.openJob}`);
+      state.count.events = state.count.job.status === "succeeded" ? await api(`/v1/count/jobs/${state.count.job.job_id}/events`) : [];
+      state.view = "count";
+      render();
+    };
+  });
+  window.clearTimeout(window.countLiveTimer);
+  if (state.view === "live" && state.count.cameraId) {
+    window.countLiveTimer = window.setTimeout(async () => {
+      if (state.view !== "live" || !state.count.cameraId) return;
+      await refreshCountView();
+      const camera = state.count.cameras.find((item) => item.camera_id === state.count.cameraId);
+      const image = document.getElementById("camera-preview");
+      if (image && camera) image.src = `${camera.preview_url}?t=${Date.now()}`;
+      const metrics = document.querySelectorAll(".count-layout .metric b");
+      if (camera && metrics[0]) metrics[0].textContent = camera.count_total;
+      if (camera && metrics[1]) metrics[1].textContent = camera.state;
+      bindCountViewRefreshOnly(camera);
+    }, 1000);
+  }
+}
+
+function bindCountViewRefreshOnly(camera) {
+  const status = document.getElementById("camera-status");
+  if (status && camera) status.textContent = camera.status || "";
+  const liveStatus = document.getElementById("camera-live-status");
+  if (liveStatus && camera) liveStatus.textContent = camera.status || "";
+  const tileStatus = document.querySelectorAll(".count-layout .metric span")[1];
+  if (tileStatus && camera) tileStatus.textContent = camera.status || "";
+  if (state.view === "live" && state.count.cameraId) {
+    window.clearTimeout(window.countLiveTimer);
+    window.countLiveTimer = window.setTimeout(async () => {
+      if (state.view !== "live" || !state.count.cameraId) return;
+      await refreshCountView();
+      const current = state.count.cameras.find((item) => item.camera_id === state.count.cameraId);
+      const image = document.getElementById("camera-preview");
+      if (image && current) image.src = `${current.preview_url}?t=${Date.now()}`;
+      const metrics = document.querySelectorAll(".count-layout .metric b");
+      if (current && metrics[0]) metrics[0].textContent = current.count_total;
+      if (current && metrics[1]) metrics[1].textContent = current.state;
+      bindCountViewRefreshOnly(current);
+    }, 1000);
+  }
+}
+
+async function onStartCount() {
+  if (!state.count.upload || !lineReady(state.count.points)) {
+    state.count.status = t("drawLine");
+    render();
+    return;
+  }
+  try {
+    state.count.job = await api("/v1/count/jobs", {
+      method: "POST",
+      body: JSON.stringify({
+        upload_id: state.count.upload.upload_id,
+        line: lineValue(state.count.points, state.count.flip, state.count.both),
+        annotate: true,
+      }),
+    });
+    state.count.status = state.count.job.status;
+    render();
+    await pollCountJob(state.count.job.job_id);
+  } catch (error) {
+    state.count.status = error.message;
+    render();
+  }
+}
+
+async function pollCountJob(jobId) {
+  for (let attempt = 0; attempt < 180; attempt += 1) {
+    const job = await api(`/v1/count/jobs/${jobId}`);
+    state.count.job = job;
+    state.count.status = `${job.status} · ${Math.round((job.progress || 0) * 100)}%`;
+    if (job.status === "succeeded") {
+      state.count.events = await api(`/v1/count/jobs/${jobId}/events`);
+      await refreshCountView();
+      render();
+      return;
+    }
+    if (job.status === "failed" || job.status === "cancelled") {
+      state.count.status = job.error || job.status;
+      render();
+      return;
+    }
+    render();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+}
+
+async function onCancelCount() {
+  if (!state.count.job) return;
+  state.count.job = await api(`/v1/count/jobs/${state.count.job.job_id}/cancel`, { method: "POST" });
+  state.count.status = state.count.job.status;
+  render();
 }
 
 boot();

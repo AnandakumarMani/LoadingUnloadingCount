@@ -117,7 +117,7 @@ input, select, textarea {
 .event-list { display: grid; gap: 8px; max-height: 420px; overflow: auto; }
 .event {
   display: grid;
-  grid-template-columns: 90px 1fr auto;
+  grid-template-columns: minmax(140px, 1.2fr) 1fr auto;
   gap: 8px;
   padding: 10px;
   border-radius: 12px;
@@ -179,6 +179,17 @@ input, select, textarea {
 }
 .check input { width: auto; }
 button.secondary.active { border-color: var(--saffron); color: var(--saffron); }
+.shell { grid-template-rows: auto auto 1fr; }
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; padding: 14px 24px 0; }
+.tabs button { height: auto; align-self: flex-start; white-space: nowrap; }
+.count-layout { padding: 20px 24px 32px; }
+.line-stage { position: relative; min-height: 180px; }
+.line-stage img, .line-stage canvas { display: block; width: 100%; height: auto; }
+.line-stage canvas { position: absolute; inset: 0; cursor: crosshair; }
+.count-video { width: 100%; margin-top: 8px; background: #0c110e; }
+.snap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 8px; }
+.snap-grid img { width: 100%; border-radius: 8px; background: #0c110e; }
+.count-layout a { color: var(--saffron); }
 
 @media (max-width: 960px) {
   .layout, .metrics, .setup-fields { grid-template-columns: 1fr; }

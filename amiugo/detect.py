@@ -61,6 +61,46 @@ def detect_fixture_blobs(image: Image.Image) -> list[Detection]:
     return detections
 
 
+def detect_fixture_boxes(image: Image.Image) -> list[tuple[float, float, float, float]]:
+    """Pixel boxes for the synthetic fixture sacks. Not a site bag model."""
+    arr = np.asarray(image.convert("RGB"), dtype=np.int16)
+    beige = (
+        (arr[:, :, 0] > 170)
+        & (arr[:, :, 1] > 140)
+        & (arr[:, :, 2] > 40)
+        & (arr[:, :, 2] < 140)
+        & (arr[:, :, 0] > arr[:, :, 2] + 40)
+    )
+    visited = np.zeros(beige.shape, dtype=bool)
+    height, width = beige.shape
+    boxes: list[tuple[float, float, float, float]] = []
+    ys, xs = np.where(beige)
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        if visited[y, x]:
+            continue
+        stack = [(y, x)]
+        visited[y, x] = True
+        pixels: list[tuple[int, int]] = []
+        while stack:
+            cy, cx = stack.pop()
+            pixels.append((cy, cx))
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < height and 0 <= nx < width and beige[ny, nx] and not visited[ny, nx]:
+                    visited[ny, nx] = True
+                    stack.append((ny, nx))
+        if len(pixels) < 80:
+            continue
+        min_y = min(p[0] for p in pixels)
+        max_y = max(p[0] for p in pixels)
+        min_x = min(p[1] for p in pixels)
+        max_x = max(p[1] for p in pixels)
+        if (max_x - min_x) > 80 or (max_y - min_y) > 50:
+            continue
+        boxes.append((float(min_x), float(min_y), float(max_x), float(max_y)))
+    boxes.sort(key=lambda box: (box[1], box[0]))
+    return boxes
+
+
 class CentroidTracker:
     def __init__(self, max_distance: float = 0.12, max_missed: int = 8) -> None:
         self.max_distance = max_distance
